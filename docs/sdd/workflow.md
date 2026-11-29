@@ -30,6 +30,14 @@ initialization. Once the limit is reached, state becomes `blocked`, a blocker
 is recorded, and work escalates to the human owner. It must never continue
 silently.
 
+An active task is single-flight: it cannot be replaced or cleared with
+`set-task`. A clean review must be recorded in that task's local evidence
+directory, then `complete-task` clears it and resets retry attempts. A failed
+or changes-required review must be recorded there before `retry` increments
+the counter. While blocked, `show` and `prepare-handoff` remain available, but
+task selection, retry, and completion fail until a human-approved `unblock`;
+unblocking preserves the active task and retry history.
+
 ## Lifecycle
 
 The stages and their permitted normal transitions are:

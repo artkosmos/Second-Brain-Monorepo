@@ -12,8 +12,9 @@ repository root, after confirming `.sdd/` is ignored.
 | `transition` | `python3 scripts/sdd_state.py transition <change> <stage>` | Only the legal lifecycle edge and its gate guards; examples below. |
 | `set-gate` | `python3 scripts/sdd_state.py set-gate <change> <g1\|g2\|g3\|g4> <pending\|passed\|failed> --evidence "<evidence>"` | Record actual validation/review evidence; never manufacture a pass. |
 | `set-role` | `python3 scripts/sdd_state.py set-role <change> <role>` | When responsibility changes; set `human_owner` for escalation. |
-| `set-task` | `python3 scripts/sdd_state.py set-task <change> "<task-id>"` or `... ""` | Before/after one normal task only; fails while blocked. |
-| `retry` | `python3 scripts/sdd_state.py retry <change>` | Immediately after a failed task review; it blocks on the configured limit. |
+| `set-task` | `python3 scripts/sdd_state.py set-task <change> "<task-id>"` | Start a non-empty task only when none is active; same task is a no-op; task hopping/clearing and blocked state fail. |
+| `complete-task` | `python3 scripts/sdd_state.py complete-task <change> --task <id> --evidence-file <path>` | Active implementation/verification task only, after a clean review file inside that task's evidence directory. |
+| `retry` | `python3 scripts/sdd_state.py retry <change> --task <id> --evidence-file <path>` | Active implementation/verification task only, immediately after a failed/changes-required review file inside that task directory. |
 | `block` | `python3 scripts/sdd_state.py block <change> "<reason>"` | A blocker/spec conflict/escalation is discovered. |
 | `unblock` | `python3 scripts/sdd_state.py unblock <change> --next-action "<human-approved action>"` | Only after the human resolves the blocker; it is the only route back to active work. |
 | `set-pr` | `python3 scripts/sdd_state.py set-pr <change> --url <url> --head-sha <sha> [--merged-sha <sha>] [--checks-green]` | Record feature PR facts; merged SHA and green checks precede `awaiting_archive`. |
@@ -36,9 +37,11 @@ python3 scripts/sdd_state.py transition <change> implementation_ready
 ```
 
 Tell the user to open a new implementation chat. A planning interruption or
-normal planning boundary uses OpenSpec artifact status plus state when
-available—not a prose handoff. `prepare-handoff` is not the normal planning
-boundary.
+normal planning boundary intentionally resumes from OpenSpec artifact status
+plus state when available—not a prose handoff—because those are the durable
+authorities and a prose summary could become a competing, stale requirement.
+`prepare-handoff` is reserved for unfinished implementation, review, or
+PR-feedback sessions; it is not a planning-boundary substitute.
 
 ## Implementation, stable IDs, and checkbox protocol
 
@@ -65,13 +68,18 @@ For each incomplete task:
 2. Run `set-task`; create `brief.md`, `report.md`, `review.md`, diff/check
    references, and update `.sdd/<change>/superpowers/progress.md`.
 3. Dispatch a fresh implementer, then a fresh task reviewer for both spec and
-   code quality. On a failure run `retry`, then a fresh fix/review cycle.
+   code quality. On a failure, write `review.md` with
+   `Review outcome: FAILED` or `Review outcome: CHANGES REQUIRED`, then run
+   `retry --task <task-id> --evidence-file <review.md>` and start a fresh
+   fix/review cycle.
 4. On retry exhaustion, state is blocked: do not start another task, alter the
    checkbox, or continue under deadline pressure. Set `human_owner`, prepare a
    handoff, and wait for an explicit `unblock`.
-5. Only after clean review, flip that verified source line to `[x]`, append
-   evidence, clear the active task, rerun apply JSON, and confirm its progress
-   incremented for that exact task.
+5. Only after `review.md` contains both `Spec compliance: PASS` and
+   `Task quality: APPROVED`, run
+   `complete-task --task <task-id> --evidence-file <review.md>`. Then flip
+   that verified source line to `[x]`, append evidence, rerun apply JSON, and
+   confirm its progress incremented for that exact task.
 
 ## G3, G4, PR, and archive sequence
 
@@ -110,5 +118,6 @@ one exact next action.
 Precedence is exact: `openspec/` > `workflow-state.yaml` > latest applicable
 handoff > chat. A handoff never changes scope. Under deadline pressure the
 same order, reviews, gates, retry limit, and escalation apply. While blocked,
-`show` and `prepare-handoff` remain available, but `set-task` fails; only a
-human-approved `unblock` returns the change to active work.
+`show` and `prepare-handoff` remain available, but task selection, retry, and
+completion fail; only a human-approved `unblock` returns the change to active
+work. Unblocking deliberately preserves the active task and retry history.

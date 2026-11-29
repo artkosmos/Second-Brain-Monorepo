@@ -25,7 +25,7 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 |---|---|
 | Discovery | Default to OpenSpec explore; use brainstorming only for new or ambiguous product/UX work; use grilling only for high-risk, contradictory, migration, public-contract, or auth/security escalation. |
 | Planning | Author proposal/spec/design/tasks; record material decisions and sources in `decision-log.md`; run strict validation before G1; initialize local state and set G1 only with evidence. |
-| Approval | Set G2 only after explicit human approval, transition to `implementation_ready`, and ask the user to open a new implementation chat. No normal-boundary prose handoff is needed. |
+| Approval | Set G2 only after explicit human approval, transition to `implementation_ready`, and ask the user to open a new implementation chat. Planning interruption/boundary intentionally uses authoritative OpenSpec artifacts plus state—not a prose handoff, which could become stale competing requirements. |
 | Implementation | Require `implementation_ready` or `implementation`; read state, latest applicable handoff, and every OpenSpec `contextFiles`; follow `bridge.md`. |
 | Verification | Pass G3 only after all OpenSpec tasks and clean ledger evidence; transition to `verification`; final review and project checks pass G4 before `pr_open`. |
 | Archive | Preserve `.sdd/<change>` through PR feedback; record merged feature SHA/checks, transition to `awaiting_archive`, and use deterministic CI for archive. |

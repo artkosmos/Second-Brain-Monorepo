@@ -292,6 +292,11 @@ def command_transition(args: argparse.Namespace, root: Path) -> None:
 
 def command_set_gate(args: argparse.Namespace, root: Path) -> None:
     path, state = load_state(root, args.change)
+    if args.status == "passed" and args.gate == "g3":
+        if state["active_task"] is not None or state["status"] == "blocked":
+            raise StateError("cannot pass G3 with an active task or blocked state")
+    if args.status == "passed" and args.gate == "g4" and state["status"] == "blocked":
+        raise StateError("cannot pass G4 while state is blocked")
     state["gates"][args.gate] = {
         "status": args.status, "evidence": args.evidence, "updated_at": now(),
     }
@@ -308,16 +313,70 @@ def command_set_task(args: argparse.Namespace, root: Path) -> None:
     path, state = load_state(root, args.change)
     if state["status"] == "blocked":
         raise StateError("cannot set task while state is blocked; unblock first")
-    task = args.task or None
-    if task and task != state["retry"]["task"]:
-        state["retry"]["attempts"] = 0
-        state["retry"]["task"] = task
+    task = args.task
+    active_task = state["active_task"]
+    if active_task is not None:
+        if task == active_task:
+            return
+        raise StateError("cannot replace or clear active task; complete it first")
+    if not task:
+        raise StateError("task must be non-empty")
     state["active_task"] = task
+    state["retry"]["attempts"] = 0
+    state["retry"]["task"] = task
+    save_state(path, state)
+
+
+def require_active_task(state: dict[str, Any], task: str) -> None:
+    if state["status"] != "active":
+        raise StateError("state is blocked; unblock first")
+    if state["stage"] not in ("implementation", "verification"):
+        raise StateError("task action requires implementation or verification stage")
+    if state["active_task"] != task:
+        raise StateError("task does not match active task")
+
+
+def read_review_evidence(root: Path, change: str, task: str, evidence_file: str) -> str:
+    task_directory = (
+        change_path(root, change) / "superpowers" / "tasks" / task
+    ).resolve()
+    candidate = Path(evidence_file)
+    if not candidate.is_absolute():
+        candidate = root / candidate
+    try:
+        evidence_path = candidate.resolve(strict=True)
+        evidence_path.relative_to(task_directory)
+    except (OSError, ValueError):
+        raise StateError("review evidence must be inside the active task directory")
+    if not evidence_path.is_file():
+        raise StateError("review evidence must be a regular file")
+    try:
+        content = evidence_path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise StateError("cannot read review evidence") from error
+    if not content.strip():
+        raise StateError("review evidence must be non-empty")
+    return content
+
+
+def command_complete_task(args: argparse.Namespace, root: Path) -> None:
+    path, state = load_state(root, args.change)
+    require_active_task(state, args.task)
+    evidence = read_review_evidence(root, args.change, args.task, args.evidence_file)
+    if "Spec compliance: PASS" not in evidence or "Task quality: APPROVED" not in evidence:
+        raise StateError("review evidence lacks clean spec and quality approval")
+    state["active_task"] = None
+    state["retry"]["attempts"] = 0
+    state["retry"]["task"] = None
     save_state(path, state)
 
 
 def command_retry(args: argparse.Namespace, root: Path) -> None:
     path, state = load_state(root, args.change)
+    require_active_task(state, args.task)
+    evidence = read_review_evidence(root, args.change, args.task, args.evidence_file)
+    if "Review outcome: FAILED" not in evidence and "Review outcome: CHANGES REQUIRED" not in evidence:
+        raise StateError("review evidence lacks failed or changes-required outcome")
     retry = state["retry"]
     retry["attempts"] += 1
     if retry["attempts"] >= retry["max_review_retries"]:
@@ -449,8 +508,14 @@ def parser() -> argparse.ArgumentParser:
     task = commands.add_parser("set-task")
     task.add_argument("change")
     task.add_argument("task")
+    complete = commands.add_parser("complete-task")
+    complete.add_argument("change")
+    complete.add_argument("--task", required=True)
+    complete.add_argument("--evidence-file", required=True)
     retry = commands.add_parser("retry")
     retry.add_argument("change")
+    retry.add_argument("--task", required=True)
+    retry.add_argument("--evidence-file", required=True)
     block = commands.add_parser("block")
     block.add_argument("change")
     block.add_argument("reason")

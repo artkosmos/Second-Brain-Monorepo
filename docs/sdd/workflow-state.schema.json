@@ -27,9 +27,16 @@
       "additionalProperties": false,
       "required": ["attempts", "max_review_retries", "task"],
       "properties": {
-        "attempts": {"type": "integer", "minimum": 0},
+        "attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Failed review attempts for the current active task."
+        },
         "max_review_retries": {"type": "integer", "minimum": 1},
-        "task": {"type": ["string", "null"]}
+        "task": {
+          "type": ["string", "null"],
+          "description": "Task identity whose retry attempts are recorded."
+        }
       }
     },
     "blockers": {"type": "array", "items": {"type": "string"}},

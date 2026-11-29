@@ -51,6 +51,12 @@ class SddStateTests(unittest.TestCase):
     def state(self, change: str = "demo") -> dict:
         return json.loads(self.state_path(change).read_text(encoding="utf-8"))
 
+    def review_file(self, task: str, content: str) -> Path:
+        path = self.repo / ".sdd" / "demo" / "superpowers" / "tasks" / task / "review.md"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        return path
+
     def initialize_to_implementation(self) -> None:
         self.command("init", "demo")
         self.command("set-gate", "demo", "g1", "passed", "--evidence", "spec validated")
@@ -110,41 +116,70 @@ class SddStateTests(unittest.TestCase):
         self.command("transition", "demo", "implementation_ready")
         self.command("transition", "demo", "implementation")
         self.command("set-task", "demo", "task-1")
+        review = self.review_file("task-1", "Spec compliance: PASS\nTask quality: APPROVED\n")
+        self.command(
+            "complete-task", "demo", "--task", "task-1", "--evidence-file", str(review)
+        )
         self.command("set-gate", "demo", "g3", "passed", "--evidence", "reviewed")
-        self.command("transition", "demo", "verification", success=False)
-        self.command("set-task", "demo", "")
         self.command("transition", "demo", "verification")
         self.command("transition", "demo", "implementation")
 
     def test_retry_blocks_at_configured_limit(self) -> None:
-        self.command("init", "demo", "--max-review-retries", "2")
-        self.command("retry", "demo")
-        result = self.command("retry", "demo", success=False)
+        self.initialize_to_implementation()
+        self.command("set-task", "demo", "task-1")
+        review = self.review_file("task-1", "Review outcome: CHANGES REQUIRED\n")
+        self.command(
+            "retry", "demo", "--task", "task-1", "--evidence-file", str(review)
+        )
+        result = self.command(
+            "retry", "demo", "--task", "task-1", "--evidence-file", str(review),
+            success=False,
+        )
         state = self.state()
         self.assertEqual(state["retry"]["attempts"], 2)
         self.assertEqual(state["status"], "blocked")
         self.assertIn("retry", result.stderr.lower())
         self.assertTrue(state["blockers"])
 
-    def test_set_task_resets_retries_only_for_a_new_non_empty_task(self) -> None:
-        self.command("init", "demo")
+    def test_set_task_prevents_hopping_or_clearing_active_task(self) -> None:
+        self.initialize_to_implementation()
         self.command("set-task", "demo", "task-1")
-        self.command("retry", "demo")
+        review = self.review_file("task-1", "Review outcome: CHANGES REQUIRED\n")
+        self.command(
+            "retry", "demo", "--task", "task-1", "--evidence-file", str(review)
+        )
         self.command("set-task", "demo", "task-1")
         self.assertEqual(self.state()["retry"]["attempts"], 1)
-        self.command("set-task", "demo", "")
-        self.assertEqual(self.state()["retry"]["attempts"], 1)
+        self.assertEqual(self.state()["active_task"], "task-1")
+        self.command("set-task", "demo", "", success=False)
+        self.command("set-task", "demo", "task-2", success=False)
+        self.assertEqual(self.state()["active_task"], "task-1")
+
+    def test_set_task_starts_new_task_with_reset_attempts(self) -> None:
+        self.initialize_to_implementation()
         self.command("set-task", "demo", "task-1")
-        self.assertEqual(self.state()["retry"]["attempts"], 1)
+        review = self.review_file("task-1", "Spec compliance: PASS\nTask quality: APPROVED\n")
+        self.command(
+            "complete-task", "demo", "--task", "task-1", "--evidence-file", str(review)
+        )
+        self.state()["retry"]
         self.command("set-task", "demo", "task-2")
         self.assertEqual(self.state()["retry"]["attempts"], 0)
 
     def test_blocked_state_rejects_task_switch_until_unblocked(self) -> None:
-        self.command("init", "demo")
+        self.initialize_to_implementation()
         self.command("set-task", "demo", "task-1")
+        review = self.review_file("task-1", "Review outcome: CHANGES REQUIRED\n")
+        self.command(
+            "retry", "demo", "--task", "task-1", "--evidence-file", str(review)
+        )
         self.command("block", "demo", "human decision required")
         result = self.command("set-task", "demo", "task-2", success=False)
         self.assertIn("blocked", result.stderr)
+        self.command(
+            "complete-task", "demo", "--task", "task-1", "--evidence-file", str(review),
+            success=False,
+        )
         self.assertEqual(self.state()["active_task"], "task-1")
         self.command("show", "demo")
         self.command(
@@ -156,8 +191,96 @@ class SddStateTests(unittest.TestCase):
             "Obtain a human decision.",
         )
         self.command("unblock", "demo", "--next-action", "Resume task-1.")
-        self.command("set-task", "demo", "task-2")
-        self.assertEqual(self.state()["active_task"], "task-2")
+        self.assertEqual(self.state()["active_task"], "task-1")
+        self.assertEqual(self.state()["retry"]["attempts"], 1)
+
+    def test_retry_requires_active_implementation_task_and_failed_review(self) -> None:
+        self.command("init", "demo")
+        outside = self.repo / "review.md"
+        outside.write_text("Review outcome: CHANGES REQUIRED\n", encoding="utf-8")
+        self.command(
+            "retry", "demo", "--task", "task-1", "--evidence-file", str(outside),
+            success=False,
+        )
+        self.command("set-task", "demo", "task-1")
+        self.command(
+            "retry", "demo", "--task", "task-1", "--evidence-file", str(outside),
+            success=False,
+        )
+        self.command("set-gate", "demo", "g1", "passed", "--evidence", "spec validated")
+        self.command("set-gate", "demo", "g2", "passed", "--evidence", "human approved")
+        self.command("transition", "demo", "planning")
+        self.command("transition", "demo", "implementation_ready")
+        self.command("transition", "demo", "implementation")
+        review = self.review_file("task-1", "Spec compliance: PASS\nTask quality: APPROVED\n")
+        self.command(
+            "retry", "demo", "--task", "task-2", "--evidence-file", str(review),
+            success=False,
+        )
+        self.command(
+            "retry", "demo", "--task", "task-1", "--evidence-file", str(outside),
+            success=False,
+        )
+        self.command(
+            "retry", "demo", "--task", "task-1", "--evidence-file", str(review),
+            success=False,
+        )
+        failed = self.review_file("task-1", "Review outcome: CHANGES REQUIRED\n")
+        self.command(
+            "retry", "demo", "--task", "task-1", "--evidence-file", str(failed)
+        )
+
+    def test_complete_task_enforces_evidence_and_resets(self) -> None:
+        self.initialize_to_implementation()
+        self.command("set-task", "demo", "task-1")
+        outside = self.repo / "review.md"
+        outside.write_text("Spec compliance: PASS\nTask quality: APPROVED\n", encoding="utf-8")
+        self.command(
+            "complete-task", "demo", "--task", "task-2", "--evidence-file", str(outside),
+            success=False,
+        )
+        self.command(
+            "complete-task", "demo", "--task", "task-1", "--evidence-file", str(outside),
+            success=False,
+        )
+        empty = self.review_file("task-1", "")
+        self.command(
+            "complete-task", "demo", "--task", "task-1", "--evidence-file", str(empty),
+            success=False,
+        )
+        failed = self.review_file("task-1", "Review outcome: CHANGES REQUIRED\n")
+        self.command(
+            "complete-task", "demo", "--task", "task-1", "--evidence-file", str(failed),
+            success=False,
+        )
+        passed = self.review_file("task-1", "Spec compliance: PASS\nTask quality: APPROVED\n")
+        self.command(
+            "complete-task", "demo", "--task", "task-1", "--evidence-file", str(passed)
+        )
+        self.assertIsNone(self.state()["active_task"])
+        self.assertEqual(self.state()["retry"]["attempts"], 0)
+
+    def test_g3_and_g4_pass_guards(self) -> None:
+        self.initialize_to_implementation()
+        self.command("set-task", "demo", "task-1")
+        self.command(
+            "set-gate", "demo", "g3", "passed", "--evidence", "reviewed", success=False
+        )
+        self.command("block", "demo", "decision required")
+        self.command(
+            "set-gate", "demo", "g3", "passed", "--evidence", "reviewed", success=False
+        )
+        self.command("unblock", "demo", "--next-action", "Resume.")
+        review = self.review_file("task-1", "Spec compliance: PASS\nTask quality: APPROVED\n")
+        self.command(
+            "complete-task", "demo", "--task", "task-1", "--evidence-file", str(review)
+        )
+        self.command("set-gate", "demo", "g3", "passed", "--evidence", "reviewed")
+        self.command("transition", "demo", "verification")
+        self.command("block", "demo", "decision required")
+        self.command(
+            "set-gate", "demo", "g4", "passed", "--evidence", "reviewed", success=False
+        )
 
     def test_loads_legacy_retry_state(self) -> None:
         self.command("init", "demo")
@@ -169,7 +292,6 @@ class SddStateTests(unittest.TestCase):
     def test_prepare_handoff_writes_complete_markdown_and_updates_state(self) -> None:
         self.initialize_to_implementation()
         self.command("set-task", "demo", "task-2")
-        self.command("set-gate", "demo", "g3", "passed", "--evidence", "task reviewed")
         self.command("block", "demo", "waiting for decision")
         self.command(
             "prepare-handoff",
@@ -182,7 +304,7 @@ class SddStateTests(unittest.TestCase):
         handoffs = list((self.repo / ".sdd" / "demo" / "handoffs").glob("*.md"))
         self.assertEqual(len(handoffs), 1)
         content = handoffs[0].read_text(encoding="utf-8")
-        for text in ("Implemented parser.", "task-2", "task reviewed", "waiting for decision", "Resolve decision."):
+        for text in ("Implemented parser.", "task-2", "waiting for decision", "Resolve decision."):
             self.assertIn(text, content)
         self.assertEqual(self.state()["next_action"], "Resolve decision.")
 
