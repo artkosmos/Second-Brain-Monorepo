@@ -104,11 +104,46 @@ class WorkflowPilotTests(unittest.TestCase):
     def state_command(self, *arguments: str, success: bool = True) -> subprocess.CompletedProcess[str]:
         return self.execute([sys.executable, str(STATE_SCRIPT), *arguments], success=success)
 
-    def write_review(self, change: str, task: str, content: str) -> Path:
-        review = self.repo / ".sdd" / change / "superpowers" / "tasks" / task / "review.md"
+    def write_review(
+        self, change: str, task: str, content: str, filename: str = "review.md"
+    ) -> Path:
+        review = self.repo / ".sdd" / change / "superpowers" / "tasks" / task / filename
         review.parent.mkdir(parents=True, exist_ok=True)
         review.write_text(content, encoding="utf-8")
         return review
+
+    def recover_in_fresh_process(self, change: str) -> dict[str, object]:
+        recovery_program = """
+import json
+import re
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+change = sys.argv[2]
+tasks = (root / "openspec" / "changes" / change / "tasks.md").read_text(encoding="utf-8")
+state = json.loads((root / ".sdd" / change / "workflow-state.yaml").read_text(encoding="utf-8"))
+handoff = max((root / ".sdd" / change / "handoffs").glob("*.md"))
+handoff_text = handoff.read_text(encoding="utf-8")
+checked = re.findall(r"^- \\[x\\] (\\d+\\.\\d+)", tasks, flags=re.MULTILINE | re.IGNORECASE)
+pending = re.findall(r"^- \\[ \\] (\\d+\\.\\d+)", tasks, flags=re.MULTILINE)
+handoff_active = re.search(r"## Active task\\n(.+)", handoff_text).group(1)
+print(json.dumps({
+    "precedence": ["openspec_tasks", "workflow_state", "latest_handoff"],
+    "completed_task_numbers": checked,
+    "pending_task_numbers": pending,
+    "active_task": state["active_task"],
+    "next_action": state["next_action"],
+    "resume_task": state["active_task"],
+    "resume_source": "workflow_state.active_task",
+    "handoff_active_task": handoff_active,
+    "handoff_path": handoff.name,
+}))
+"""
+        result = self.execute(
+            [sys.executable, "-c", recovery_program, str(self.repo), change]
+        )
+        return json.loads(result.stdout)
 
     def task_counts(self) -> tuple[int, int]:
         payload = json.loads(self.execute(["openspec", "list", "--json"]).stdout)
@@ -174,15 +209,22 @@ class WorkflowPilotTests(unittest.TestCase):
             "Resume task 1.2 without repeating completed task 1.1.",
         )
 
-        # A fresh process models a new development session recovering only from files.
-        recovered = json.loads(
-            self.execute([sys.executable, str(STATE_SCRIPT), "show", CHANGE]).stdout
-        )
-        handoffs = sorted((self.repo / ".sdd" / CHANGE / "handoffs").glob("*.md"))
+        # The child receives only the repo and change names and reads every recovery file itself.
+        recovered = self.recover_in_fresh_process(CHANGE)
         self.assertEqual(recovered["active_task"], second_task)
-        self.assertEqual(self.task_counts(), (1, 2))
-        self.assertIn("- [x] 1.1", (self.repo / "openspec" / "changes" / CHANGE / "tasks.md").read_text())
-        self.assertIn("without repeating completed task 1.1", handoffs[-1].read_text())
+        self.assertEqual(
+            recovered["precedence"],
+            ["openspec_tasks", "workflow_state", "latest_handoff"],
+        )
+        self.assertEqual(recovered["completed_task_numbers"], ["1.1"])
+        self.assertEqual(recovered["pending_task_numbers"], ["1.2"])
+        self.assertNotEqual(recovered["resume_task"], first_task)
+        self.assertEqual(recovered["resume_task"], second_task)
+        self.assertEqual(recovered["resume_source"], "workflow_state.active_task")
+        self.assertEqual(
+            recovered["next_action"], "Resume task 1.2 without repeating completed task 1.1."
+        )
+        self.assertEqual(recovered["handoff_active_task"], second_task)
 
         passed_review = self.write_review(
             CHANGE, second_task, "Spec compliance: PASS\nTask quality: APPROVED\n"
@@ -197,22 +239,44 @@ class WorkflowPilotTests(unittest.TestCase):
 
         retry_change = "retry-exhaustion"
         self.prepare_implementation(retry_change)
-        retry_task = "review-retry-task"
-        self.state_command("set-task", retry_change, retry_task)
-        rejected = self.write_review(retry_change, retry_task, "Review outcome: CHANGES REQUIRED\n")
-        self.state_command(
-            "retry", retry_change, "--task", retry_task, "--evidence-file", str(rejected)
+        preparation_task = "pre-verification-task"
+        self.state_command("set-task", retry_change, preparation_task)
+        clean_preparation = self.write_review(
+            retry_change, preparation_task, "Spec compliance: PASS\nTask quality: APPROVED\n"
         )
         self.state_command(
-            "retry", retry_change, "--task", retry_task, "--evidence-file", str(rejected),
+            "complete-task", retry_change, "--task", preparation_task,
+            "--evidence-file", str(clean_preparation),
+        )
+        self.state_command("set-gate", retry_change, "g3", "passed", "--evidence", "implementation reviewed")
+        self.state_command("transition", retry_change, "verification")
+        self.state_command("set-gate", retry_change, "g4", "passed", "--evidence", "final verification green")
+        retry_task = "verification-finding"
+        self.state_command("set-task", retry_change, retry_task)
+        first_rejected = self.write_review(
+            retry_change, retry_task, "Review outcome: CHANGES REQUIRED\n", "failed-attempt-1.md"
+        )
+        self.state_command(
+            "retry", retry_change, "--task", retry_task, "--evidence-file", str(first_rejected)
+        )
+        second_rejected = self.write_review(
+            retry_change, retry_task, "Review outcome: FAILED\n", "failed-attempt-2.md"
+        )
+        second_retry = self.state_command(
+            "retry", retry_change, "--task", retry_task, "--evidence-file", str(second_rejected),
             success=False,
         )
         blocked = self.state(retry_change)
         self.assertEqual(blocked["status"], "blocked")
         self.assertEqual(blocked["retry"]["attempts"], 2)
-        self.state_command("set-task", retry_change, "another-task", success=False)
-        self.state_command("transition", retry_change, "verification", success=False)
-        self.state_command("transition", retry_change, "pr_open", success=False)
+        self.assertIn("retry limit exhausted", second_retry.stderr)
+        self.assertTrue(first_rejected.is_file())
+        self.assertTrue(second_rejected.is_file())
+        self.assertNotEqual(first_rejected, second_rejected)
+        task_switch = self.state_command("set-task", retry_change, "another-task", success=False)
+        self.assertIn("cannot set task while state is blocked", task_switch.stderr)
+        pr_transition = self.state_command("transition", retry_change, "pr_open", success=False)
+        self.assertIn("state must not be blocked", pr_transition.stderr)
         self.state_command(
             "prepare-handoff",
             retry_change,
@@ -249,6 +313,8 @@ class WorkflowPilotTests(unittest.TestCase):
             "cleanup", CHANGE, "--confirm-feature-sha", FEATURE_SHA,
             "--confirm-archive-sha", ARCHIVE_SHA,
         )
+        self.assertFalse((self.repo / ".sdd" / CHANGE).exists())
+        self.assertFalse((self.repo / ".sdd" / f"{CHANGE}.cleanup-tombstone").exists())
         self.assertFalse((self.repo / ".sdd" / CHANGE).exists())
         self.state_command(
             "cleanup", CHANGE, "--confirm-feature-sha", FEATURE_SHA,

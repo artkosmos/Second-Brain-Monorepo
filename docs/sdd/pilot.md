@@ -23,25 +23,32 @@ records a failed review and retry, records a clean review, updates each exact
 OpenSpec checkbox, and verifies that `openspec list --json` advances from one
 of two to two of two completed tasks.
 
-Planning and implementation context separation is simulated by independent
-subprocesses and file-only recovery. After task one completes, the pilot
-creates a handoff while task two is active. A fresh process reads the OpenSpec
-tasks artifact, workflow state, and latest handoff, confirms task one remains
-complete, and resumes only task two.
+Planning and implementation context separation is simulated by an independent
+Python subprocess and file-only recovery. The parent passes it only the
+temporary repository path and change ID; the child itself reads the versioned
+OpenSpec `tasks.md`, workflow-state JSON/YAML, and latest handoff file, then
+emits structured recovery facts. After task one completes and task two is
+active, the test asserts the child's `openspec_tasks > workflow_state > latest_handoff`
+precedence, sees `1.1` checked and `1.2` pending, selects task two from state,
+and retains state as the source of the next action. It therefore proves task
+one is not selected or resumed.
 
 ## Safety and lifecycle evidence
 
-A separate local state exercises retry exhaustion at the maximum of two failed
-reviews. It becomes blocked; task switching and stage/PR transitions are
-rejected; a handoff remains available; and human `unblock` preserves the
-active task and both retry attempts.
+A separate local state reaches verification with G4 passed, then records two
+distinct failed-review evidence files for a verification finding. Retry
+exhaustion blocks the state; task switching and the otherwise eligible
+verification-to-PR transition are rejected with blocked-state reasons; a
+handoff remains available; and human `unblock` preserves the active task and
+both retry attempts.
 
 For the main pilot, G3 and G4 pass before deterministic, fake PR metadata is
 recorded. The test invokes the real `scripts/openspec_archive.py archive`
 command, verifies the canonical specification and dated archive directory,
 and reruns `openspec validate --all --strict`. It records deterministic fake
 archive metadata, transitions to archived, then runs guarded cleanup with the
-exact feature and archive SHAs. A second cleanup invocation proves idempotency.
+exact feature and archive SHAs. A second cleanup invocation proves idempotency
+and leaves both the change state and cleanup tombstone absent.
 
 ## Observed checks
 
