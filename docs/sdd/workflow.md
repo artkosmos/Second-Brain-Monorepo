@@ -79,7 +79,9 @@ record evidence/reason, remediate, and re-run the applicable review or
 verification. Commands are safe to retry when their preconditions still hold;
 `cleanup` is idempotent after it succeeds. Cleanup requires `archived`, a
 merged archive, and exact feature/archive SHA confirmations before deleting
-local state.
+local state. It atomically renames validated state to a deterministic cleanup
+tombstone before recursive deletion; a later cleanup retry finishes deleting
+that tombstone after a deletion failure.
 
 ## Local state and tracking
 

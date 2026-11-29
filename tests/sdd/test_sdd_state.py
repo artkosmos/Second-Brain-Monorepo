@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import importlib.util
+import io
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
 
@@ -167,6 +169,19 @@ class SddStateTests(unittest.TestCase):
         self.assertIn("invalid state", result.stderr)
         self.assertNotIn("traceback", result.stderr.lower())
 
+    def test_atomic_write_oserror_is_concise_at_cli_boundary(self) -> None:
+        stderr = io.StringIO()
+        with (
+            mock.patch.object(SDD_STATE, "repo_root", return_value=self.repo),
+            mock.patch.object(SDD_STATE, "require_ignored"),
+            mock.patch.object(SDD_STATE, "atomic_write", side_effect=OSError("injected")),
+            mock.patch.object(sys, "argv", ["sdd_state.py", "init", "demo"]),
+            redirect_stderr(stderr),
+        ):
+            self.assertEqual(SDD_STATE.main(), 1)
+        self.assertIn("filesystem operation failed", stderr.getvalue())
+        self.assertNotIn("traceback", stderr.getvalue().lower())
+
     def test_archive_transition_requires_merged_feature_and_archive_evidence(self) -> None:
         self.initialize_to_implementation()
         self.command("set-gate", "demo", "g3", "passed", "--evidence", "all reviewed")
@@ -191,6 +206,20 @@ class SddStateTests(unittest.TestCase):
         self.command("cleanup", "demo", "--confirm-feature-sha", "def", "--confirm-archive-sha", "fed")
         self.assertFalse(self.state_path().parent.exists())
         self.command("cleanup", "demo", "--confirm-feature-sha", "def", "--confirm-archive-sha", "fed")
+
+    def test_cleanup_recovers_after_rmtree_failure(self) -> None:
+        self.archive_state()
+        args = SDD_STATE.argparse.Namespace(
+            change="demo", confirm_feature_sha="def", confirm_archive_sha="fed"
+        )
+        with mock.patch("shutil.rmtree", side_effect=OSError("injected delete failure")):
+            with self.assertRaisesRegex(SDD_STATE.StateError, "cleanup deletion failed"):
+                SDD_STATE.command_cleanup(args, self.repo)
+        tombstone = self.repo / ".sdd" / "demo.cleanup-tombstone"
+        self.assertFalse(self.state_path().parent.exists())
+        self.assertTrue(tombstone.exists())
+        self.command("cleanup", "demo", "--confirm-feature-sha", "def", "--confirm-archive-sha", "fed")
+        self.assertFalse(tombstone.exists())
 
 
 if __name__ == "__main__":

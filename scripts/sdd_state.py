@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -92,6 +93,10 @@ def atomic_write(path: Path, text: str) -> None:
 
 def state_file(root: Path, change: str) -> Path:
     return change_path(root, change) / "workflow-state.yaml"
+
+
+def cleanup_tombstone(root: Path, change: str) -> Path:
+    return root / ".sdd" / f"{change}.cleanup-tombstone"
 
 
 def default_state(change: str, retries: int) -> dict[str, Any]:
@@ -380,7 +385,12 @@ def command_prepare_handoff(args: argparse.Namespace, root: Path) -> None:
 
 def command_cleanup(args: argparse.Namespace, root: Path) -> None:
     directory = change_path(root, args.change)
-    path = directory / "workflow-state.yaml"
+    tombstone = cleanup_tombstone(root, args.change)
+    if tombstone.exists():
+        if directory.exists():
+            raise StateError("cleanup tombstone conflicts with active state")
+        remove_tombstone(tombstone)
+        return
     if not directory.exists():
         return
     _, state = load_state(root, args.change)
@@ -393,8 +403,18 @@ def command_cleanup(args: argparse.Namespace, root: Path) -> None:
         raise StateError("feature SHA confirmation does not match")
     if archive["merged_sha"] != args.confirm_archive_sha:
         raise StateError("archive SHA confirmation does not match")
-    import shutil
-    shutil.rmtree(directory)
+    try:
+        os.replace(directory, tombstone)
+    except OSError as error:
+        raise StateError("cleanup preparation failed") from error
+    remove_tombstone(tombstone)
+
+
+def remove_tombstone(tombstone: Path) -> None:
+    try:
+        shutil.rmtree(tombstone)
+    except OSError as error:
+        raise StateError("cleanup deletion failed") from error
 
 
 def parser() -> argparse.ArgumentParser:
@@ -460,6 +480,9 @@ def main() -> int:
         return 0
     except StateError as error:
         print(f"error: {error}", file=sys.stderr)
+        return 1
+    except OSError:
+        print("error: filesystem operation failed", file=sys.stderr)
         return 1
 
 
