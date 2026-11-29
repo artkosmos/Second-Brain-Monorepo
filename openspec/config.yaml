@@ -1,0 +1,27 @@
+schema: spec-driven
+
+context: |
+  FastAPI backend and Next.js frontend. Docs and specifications live in Git.
+  OpenSpec owns proposals, specs, designs, tasks, and archives; Superpowers owns
+  implementation and review.
+
+rules:
+  proposal:
+    - State scope, non-goals, risks, and affected capabilities.
+  specs:
+    - Use normative SHALL or MUST requirements and GIVEN/WHEN/THEN scenarios, including edge and error cases.
+  design:
+    - Required for cross-layer, migration, public-contract, auth/security, destructive, or non-obvious trade-off changes.
+  tasks:
+    - Order by dependency; make each task small enough for one implementer.
+    - Include verification evidence and use checkboxes as durable progress.
+
+operations:
+  apply:
+    guidance:
+      - Do not begin before human plan approval and implementation_ready.
+      - Implement in a new user-created chat through the project bridge skill.
+  archive:
+    guidance:
+      - Archive only after the feature PR is merged and checks are green.
+      - Do not resolve specification conflicts automatically.
