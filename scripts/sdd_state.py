@@ -112,7 +112,7 @@ def default_state(change: str, retries: int) -> dict[str, Any]:
             for gate in GATES
         },
         "active_task": None,
-        "retry": {"attempts": 0, "max_review_retries": retries},
+        "retry": {"attempts": 0, "max_review_retries": retries, "task": None},
         "blockers": [],
         "pull_request": {
             "url": None, "head_sha": None, "merged_sha": None, "checks_green": False,
@@ -134,6 +134,9 @@ def load_state(root: Path, change: str) -> tuple[Path, dict[str, Any]]:
         state = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise StateError("invalid state JSON") from error
+    retry = state.get("retry") if isinstance(state, dict) else None
+    if isinstance(retry, dict) and set(retry) == {"attempts", "max_review_retries"}:
+        retry["task"] = state.get("active_task")
     validate_state(state)
     if state["version"] != 1 or state["change_id"] != change:
         raise StateError("unsupported or mismatched state")
@@ -180,12 +183,13 @@ def validate_state(state: Any) -> None:
         if not isinstance(gate["evidence"], str) or not isinstance(gate["updated_at"], str):
             raise StateError("invalid state gate values")
     retry = state["retry"]
-    if not isinstance(retry, dict) or set(retry) != {"attempts", "max_review_retries"}:
+    if not isinstance(retry, dict) or set(retry) != {"attempts", "max_review_retries", "task"}:
         raise StateError("invalid state retry")
     if (
         type(retry["attempts"]) is not int or retry["attempts"] < 0
         or type(retry["max_review_retries"]) is not int
         or retry["max_review_retries"] < 1
+        or (retry["task"] is not None and not isinstance(retry["task"], str))
     ):
         raise StateError("invalid state retry values")
     if not isinstance(state["blockers"], list) or not all(
@@ -302,7 +306,11 @@ def command_set_role(args: argparse.Namespace, root: Path) -> None:
 
 def command_set_task(args: argparse.Namespace, root: Path) -> None:
     path, state = load_state(root, args.change)
-    state["active_task"] = args.task or None
+    task = args.task or None
+    if task and task != state["retry"]["task"]:
+        state["retry"]["attempts"] = 0
+        state["retry"]["task"] = task
+    state["active_task"] = task
     save_state(path, state)
 
 

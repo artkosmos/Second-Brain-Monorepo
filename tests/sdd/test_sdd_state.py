@@ -81,7 +81,10 @@ class SddStateTests(unittest.TestCase):
         self.assertEqual(state["change_id"], "demo")
         self.assertEqual(state["stage"], "discovery")
         self.assertEqual(state["status"], "active")
-        self.assertEqual(state["retry"], {"attempts": 0, "max_review_retries": 2})
+        self.assertEqual(
+            state["retry"],
+            {"attempts": 0, "max_review_retries": 2, "task": None},
+        )
         self.assertEqual(state["gates"]["g1"]["status"], "pending")
 
     def test_refuses_state_when_sdd_is_not_ignored(self) -> None:
@@ -122,6 +125,26 @@ class SddStateTests(unittest.TestCase):
         self.assertEqual(state["status"], "blocked")
         self.assertIn("retry", result.stderr.lower())
         self.assertTrue(state["blockers"])
+
+    def test_set_task_resets_retries_only_for_a_new_non_empty_task(self) -> None:
+        self.command("init", "demo")
+        self.command("set-task", "demo", "task-1")
+        self.command("retry", "demo")
+        self.command("set-task", "demo", "task-1")
+        self.assertEqual(self.state()["retry"]["attempts"], 1)
+        self.command("set-task", "demo", "")
+        self.assertEqual(self.state()["retry"]["attempts"], 1)
+        self.command("set-task", "demo", "task-1")
+        self.assertEqual(self.state()["retry"]["attempts"], 1)
+        self.command("set-task", "demo", "task-2")
+        self.assertEqual(self.state()["retry"]["attempts"], 0)
+
+    def test_loads_legacy_retry_state(self) -> None:
+        self.command("init", "demo")
+        state = self.state()
+        state["retry"].pop("task")
+        self.state_path().write_text(json.dumps(state), encoding="utf-8")
+        self.command("show", "demo")
 
     def test_prepare_handoff_writes_complete_markdown_and_updates_state(self) -> None:
         self.initialize_to_implementation()
