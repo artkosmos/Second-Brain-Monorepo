@@ -35,36 +35,59 @@ jobs:
             "$PR_NUMBER" "$RUN_URL" >> "$LOG"
           printf 'ARCHIVE_LOG=%s\n' "$LOG" >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+      - name: Checkout main
+        id: checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
           ref: main
           fetch-depth: 0
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - name: Write untrusted PR body
+        id: pr_body
+        shell: bash
+        run: |
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+          printf 'PR body written to a file for marker extraction.\n' >> "$ARCHIVE_LOG"
+
+      - name: Extract OpenSpec marker
+        id: extract_change
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          exec > >(tee -a "$ARCHIVE_LOG") 2>&1
+          CHANGE="$(python3 scripts/openspec_archive.py extract-change \
+            --body-file "$RUNNER_TEMP/pr-body.md")"
+          printf 'change=%s\n' "$CHANGE" >> "$GITHUB_OUTPUT"
+          printf 'Extracted validated OpenSpec marker: %s\n' "$CHANGE"
+
+      - name: Setup Node 22
+        id: setup_node
+        if: steps.extract_change.outputs.change != 'none'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
       - name: Install pinned OpenSpec CLI
-        run: npm install -g @fission-ai/openspec@2.2.0
+        id: install_openspec
+        if: steps.extract_change.outputs.change != 'none'
+        shell: bash
+        run: |
+          set -o pipefail
+          npm install -g @fission-ai/openspec@2.2.0 2>&1 | tee -a "$ARCHIVE_LOG"
 
       - name: Archive one complete OpenSpec change
         id: archive
+        if: steps.extract_change.outputs.change != 'none'
         shell: bash
+        env:
+          CHANGE: ${{ steps.extract_change.outputs.change }}
         run: |
           set -Eeuo pipefail
           LOG="$ARCHIVE_LOG"
           exec > >(tee -a "$LOG") 2>&1
           printf 'Validating archive preconditions.\n'
-          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
 
           [[ "$FEATURE_SHA" =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$FEATURE_SHA" HEAD
-
-          CHANGE="$(python3 scripts/openspec_archive.py extract-change \
-            --body-file "$RUNNER_TEMP/pr-body.md")"
-          if [[ "$CHANGE" == "none" ]]; then
-            echo "Feature PR declares no OpenSpec change; nothing to archive."
-            exit 0
-          fi
 
           checks="$(gh pr checks "$PR_NUMBER" --json name,bucket)"
           jq -e '
@@ -141,7 +164,13 @@ jobs:
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          printf 'Archive failed. See workflow run: %s\n' "$RUN_URL" >> "$ARCHIVE_LOG" || true
+          {
+            printf 'Archive failed. See workflow run: %s\n' "$RUN_URL"
+            printf 'Step outcomes: checkout=%s pr_body=%s extract=%s setup_node=%s install_openspec=%s archive=%s\n' \
+              "${{ steps.checkout.outcome }}" "${{ steps.pr_body.outcome }}" \
+              "${{ steps.extract_change.outcome }}" "${{ steps.setup_node.outcome }}" \
+              "${{ steps.install_openspec.outcome }}" "${{ steps.archive.outcome }}"
+          } >> "$ARCHIVE_LOG" || true
           gh pr comment "$PR_NUMBER" --body \
             "OpenSpec archive automation failed. See workflow run: $RUN_URL" \
             || printf 'Could not comment on feature PR #%s.\n' "$PR_NUMBER" >> "$ARCHIVE_LOG"

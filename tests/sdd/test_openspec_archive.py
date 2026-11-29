@@ -21,6 +21,14 @@ ARCHIVE = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = ARCHIVE
 SPEC.loader.exec_module(ARCHIVE)
 
+OPENSPEC_2_2_COMPLETE_FIXTURE = {
+    "name": "demo-change",
+    "completedTasks": 1,
+    "totalTasks": 1,
+    "lastModified": "2026-11-29T15:52:13.846Z",
+    "status": "complete",
+}
+
 
 class ExtractChangeTests(unittest.TestCase):
     def test_extracts_a_valid_marker(self) -> None:
@@ -67,11 +75,7 @@ class ArchiveChangeTests(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def complete_change(self) -> dict:
-        return {
-            "name": "demo-change",
-            "status": "active",
-            "tasks": {"total": 2, "completed": 2},
-        }
+        return dict(OPENSPEC_2_2_COMPLETE_FIXTURE)
 
     def completed(self, args: list[str], stdout: str = "") -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(args, 0, stdout, "")
@@ -81,25 +85,46 @@ class ArchiveChangeTests(unittest.TestCase):
             ARCHIVE, "run_openspec",
             return_value=self.completed([], json.dumps({"changes": []})),
         ):
-            with self.assertRaisesRegex(ARCHIVE.ArchiveError, "active change"):
+            with self.assertRaisesRegex(ARCHIVE.ArchiveError, "matching complete change"):
                 ARCHIVE.archive_change(self.root, "demo-change")
 
-    def test_rejects_incomplete_or_malformed_task_counts(self) -> None:
-        for tasks in (
-            {"total": 2, "completed": 1},
-            {"total": "2", "completed": 2},
-            {"total": 2},
-            {"total": -1, "completed": -1},
+    def test_rejects_incomplete_realistic_open_spec_entry(self) -> None:
+        change = self.complete_change()
+        change.update({"completedTasks": 0, "totalTasks": 1, "status": "in-progress"})
+        with mock.patch.object(
+            ARCHIVE, "run_openspec",
+            return_value=self.completed([], json.dumps({"changes": [change]})),
         ):
-            with self.subTest(tasks=tasks):
+            with self.assertRaisesRegex(ARCHIVE.ArchiveError, "matching complete change"):
+                ARCHIVE.archive_change(self.root, "demo-change")
+
+    def test_rejects_invalid_top_level_task_counts(self) -> None:
+        for completed, total in (
+            ("1", 1),
+            (1, "1"),
+            (2, 1),
+            (-1, 1),
+        ):
+            with self.subTest(completed=completed, total=total):
                 change = self.complete_change()
-                change["tasks"] = tasks
+                change["completedTasks"] = completed
+                change["totalTasks"] = total
                 with mock.patch.object(
                     ARCHIVE, "run_openspec",
                     return_value=self.completed([], json.dumps({"changes": [change]})),
                 ):
                     with self.assertRaises(ARCHIVE.ArchiveError):
                         ARCHIVE.archive_change(self.root, "demo-change")
+
+    def test_rejects_non_complete_status_even_with_complete_counts(self) -> None:
+        change = self.complete_change()
+        change["status"] = "no-tasks"
+        with mock.patch.object(
+            ARCHIVE, "run_openspec",
+            return_value=self.completed([], json.dumps({"changes": [change]})),
+        ):
+            with self.assertRaisesRegex(ARCHIVE.ArchiveError, "matching complete change"):
+                ARCHIVE.archive_change(self.root, "demo-change")
 
     def test_rejects_malformed_list_json_and_list_command_failure(self) -> None:
         with mock.patch.object(

@@ -80,11 +80,8 @@ def list_changes(payload: Any) -> list[dict[str, Any]]:
 
 
 def task_counts(change: dict[str, Any]) -> tuple[int, int]:
-    tasks = change.get("tasks")
-    if not isinstance(tasks, dict):
-        raise ArchiveError("active change has invalid task counts")
-    total = tasks.get("total")
-    completed = tasks.get("completed", tasks.get("complete"))
+    total = change.get("totalTasks")
+    completed = change.get("completedTasks")
     if (
         type(total) is not int
         or type(completed) is not int
@@ -101,10 +98,8 @@ def active_change(root: Path, change: str) -> None:
     require_success(result, "list")
     changes = list_changes(parse_json(result.stdout, "openspec list"))
     matches = [item for item in changes if item.get("name") == change]
-    if len(matches) != 1 or matches[0].get("status") not in {
-        "active", "in-progress", "in_progress",
-    }:
-        raise ArchiveError("expected exactly one matching active change")
+    if len(matches) != 1 or matches[0].get("status") != "complete":
+        raise ArchiveError("expected exactly one matching complete change")
     total, completed = task_counts(matches[0])
     if completed != total:
         raise ArchiveError("active change has incomplete tasks")
