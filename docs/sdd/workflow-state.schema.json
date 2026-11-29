@@ -7,7 +7,7 @@
   "properties": {
     "version": {"const": 1},
     "change_id": {"type": "string", "minLength": 1},
-    "stage": {"enum": ["discovery", "planning", "implementation_ready", "implementation", "verification", "pr_open", "awaiting_archive", "archived", "cleanup_done"]},
+    "stage": {"enum": ["discovery", "planning", "implementation_ready", "implementation", "verification", "pr_open", "awaiting_archive", "archived"]},
     "status": {"enum": ["active", "blocked"]},
     "current_role": {"enum": ["analyst_spec_author", "sdd_orchestrator", "implementer", "task_reviewer", "final_reviewer", "human_owner"]},
     "gates": {

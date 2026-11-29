@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 import json
+import importlib.util
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "sdd_state.py"
+SPEC = importlib.util.spec_from_file_location("sdd_state", SCRIPT)
+assert SPEC is not None and SPEC.loader is not None
+SDD_STATE = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = SDD_STATE
+SPEC.loader.exec_module(SDD_STATE)
 
 
 class SddStateTests(unittest.TestCase):
@@ -81,6 +88,13 @@ class SddStateTests(unittest.TestCase):
         self.assertIn(".sdd/", result.stderr)
         self.assertFalse(self.state_path().exists())
 
+    def test_refuses_info_exclude_without_root_ignore_rule(self) -> None:
+        (self.repo / ".gitignore").write_text("", encoding="utf-8")
+        (self.repo / ".git" / "info" / "exclude").write_text(".sdd/\n", encoding="utf-8")
+        result = self.command("init", "demo", success=False)
+        self.assertIn("root .gitignore", result.stderr)
+        self.assertFalse(self.state_path().exists())
+
     def test_transitions_enforce_order_and_gate_requirements(self) -> None:
         self.command("init", "demo")
         self.command("transition", "demo", "implementation_ready", success=False)
@@ -126,6 +140,32 @@ class SddStateTests(unittest.TestCase):
         for text in ("Implemented parser.", "task-2", "task reviewed", "waiting for decision", "Resolve decision."):
             self.assertIn(text, content)
         self.assertEqual(self.state()["next_action"], "Resolve decision.")
+
+    def test_prepare_handoff_rolls_back_when_state_write_fails(self) -> None:
+        self.command("init", "demo")
+        original_state = self.state_path().read_text(encoding="utf-8")
+        real_atomic_write = SDD_STATE.atomic_write
+
+        def fail_state_write(path: Path, text: str) -> None:
+            if path == self.state_path():
+                raise OSError("injected state write failure")
+            real_atomic_write(path, text)
+
+        args = SDD_STATE.argparse.Namespace(
+            change="demo", summary="Completed work.", next_action="Resume work."
+        )
+        with mock.patch.object(SDD_STATE, "atomic_write", side_effect=fail_state_write):
+            with self.assertRaisesRegex(SDD_STATE.StateError, "handoff preparation failed"):
+                SDD_STATE.command_prepare_handoff(args, self.repo)
+        self.assertEqual(self.state_path().read_text(encoding="utf-8"), original_state)
+        self.assertFalse((self.repo / ".sdd" / "demo" / "handoffs").exists())
+
+    def test_malformed_state_returns_concise_domain_error(self) -> None:
+        self.command("init", "demo")
+        self.state_path().write_text('{"version": 1, "change_id": "demo"}', encoding="utf-8")
+        result = self.command("show", "demo", success=False)
+        self.assertIn("invalid state", result.stderr)
+        self.assertNotIn("traceback", result.stderr.lower())
 
     def test_archive_transition_requires_merged_feature_and_archive_evidence(self) -> None:
         self.initialize_to_implementation()

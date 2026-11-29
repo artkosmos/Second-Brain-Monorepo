@@ -48,9 +48,22 @@ def repo_root() -> Path:
 
 def require_ignored(root: Path) -> None:
     result = subprocess.run(
-        ["git", "check-ignore", "-q", ".sdd/"], cwd=root, capture_output=True
+        ["git", "check-ignore", "-v", "--no-index", ".sdd/probe"],
+        cwd=root,
+        text=True,
+        capture_output=True,
     )
     if result.returncode:
+        raise StateError("refusing state: root .gitignore must ignore .sdd/")
+    try:
+        rule, _ = result.stdout.rstrip("\n").rsplit("\t", 1)
+        source, _, _ = rule.rsplit(":", 2)
+    except ValueError as error:
+        raise StateError("refusing state: cannot verify .sdd/ ignore rule") from error
+    source_path = Path(source)
+    if not source_path.is_absolute():
+        source_path = root / source_path
+    if source_path.resolve() != (root / ".gitignore").resolve():
         raise StateError("refusing state: root .gitignore must ignore .sdd/")
 
 
@@ -115,10 +128,98 @@ def load_state(root: Path, change: str) -> tuple[Path, dict[str, Any]]:
     try:
         state = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
-        raise StateError(f"invalid state: {error}") from error
-    if state.get("version") != 1 or state.get("change_id") != change:
+        raise StateError("invalid state JSON") from error
+    validate_state(state)
+    if state["version"] != 1 or state["change_id"] != change:
         raise StateError("unsupported or mismatched state")
     return path, state
+
+
+def validate_state(state: Any) -> None:
+    required = {
+        "version", "change_id", "stage", "status", "current_role", "gates",
+        "active_task", "retry", "blockers", "pull_request", "archive",
+        "next_action", "created_at", "updated_at",
+    }
+    if not isinstance(state, dict) or set(state) != required:
+        raise StateError("invalid state structure")
+    if type(state["version"]) is not int or state["version"] != 1:
+        raise StateError("invalid state version")
+    if not isinstance(state["change_id"], str) or not state["change_id"]:
+        raise StateError("invalid state change_id")
+    if (
+        not isinstance(state["stage"], str)
+        or state["stage"] not in STAGES
+        or not isinstance(state["status"], str)
+        or state["status"] not in ("active", "blocked")
+    ):
+        raise StateError("invalid state stage or status")
+    if not isinstance(state["current_role"], str) or state["current_role"] not in ROLES:
+        raise StateError("invalid state role")
+    if state["active_task"] is not None and not isinstance(state["active_task"], str):
+        raise StateError("invalid state active_task")
+    if not isinstance(state["next_action"], str):
+        raise StateError("invalid state next_action")
+    if not all(isinstance(state[key], str) for key in ("created_at", "updated_at")):
+        raise StateError("invalid state timestamps")
+    gates = state["gates"]
+    if not isinstance(gates, dict) or set(gates) != set(GATES):
+        raise StateError("invalid state gates")
+    for gate in gates.values():
+        if not isinstance(gate, dict) or set(gate) != {"status", "evidence", "updated_at"}:
+            raise StateError("invalid state gate")
+        if not isinstance(gate["status"], str) or gate["status"] not in (
+            "pending", "passed", "failed",
+        ):
+            raise StateError("invalid state gate status")
+        if not isinstance(gate["evidence"], str) or not isinstance(gate["updated_at"], str):
+            raise StateError("invalid state gate values")
+    retry = state["retry"]
+    if not isinstance(retry, dict) or set(retry) != {"attempts", "max_review_retries"}:
+        raise StateError("invalid state retry")
+    if (
+        type(retry["attempts"]) is not int or retry["attempts"] < 0
+        or type(retry["max_review_retries"]) is not int
+        or retry["max_review_retries"] < 1
+    ):
+        raise StateError("invalid state retry values")
+    if not isinstance(state["blockers"], list) or not all(
+        isinstance(blocker, str) for blocker in state["blockers"]
+    ):
+        raise StateError("invalid state blockers")
+    validate_reference(
+        state["pull_request"],
+        {"url", "head_sha", "merged_sha", "checks_green"},
+        "pull request",
+        boolean="checks_green",
+    )
+    validate_reference(
+        state["archive"],
+        {"pr_url", "head_sha", "merged_sha", "status"},
+        "archive",
+        enum=("status", {"pending", "failed", "open", "merged"}),
+    )
+
+
+def validate_reference(
+    value: Any,
+    fields: set[str],
+    name: str,
+    *,
+    boolean: str | None = None,
+    enum: tuple[str, set[str]] | None = None,
+) -> None:
+    if not isinstance(value, dict) or set(value) != fields:
+        raise StateError(f"invalid state {name}")
+    for field, item in value.items():
+        if field == boolean:
+            if type(item) is not bool:
+                raise StateError(f"invalid state {name}")
+        elif enum and field == enum[0]:
+            if not isinstance(item, str) or item not in enum[1]:
+                raise StateError(f"invalid state {name}")
+        elif item is not None and not isinstance(item, str):
+            raise StateError(f"invalid state {name}")
 
 
 def save_state(path: Path, state: dict[str, Any]) -> None:
@@ -260,9 +361,21 @@ def command_prepare_handoff(args: argparse.Namespace, root: Path) -> None:
         f"## Continuation point\n{args.next_action}\n"
     )
     handoff = path.parent / "handoffs" / f"{timestamp.replace(':', '').replace('+', '')}.md"
-    atomic_write(handoff, content)
-    state["next_action"] = args.next_action
-    save_state(path, state)
+    previous_action = state["next_action"]
+    try:
+        atomic_write(handoff, content)
+        state["next_action"] = args.next_action
+        save_state(path, state)
+    except (OSError, TypeError, ValueError) as error:
+        state["next_action"] = previous_action
+        try:
+            handoff.unlink()
+            handoff.parent.rmdir()
+        except FileNotFoundError:
+            pass
+        except OSError as cleanup_error:
+            raise StateError("handoff preparation cleanup failed") from cleanup_error
+        raise StateError("handoff preparation failed") from error
 
 
 def command_cleanup(args: argparse.Namespace, root: Path) -> None:
