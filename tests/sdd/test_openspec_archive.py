@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
 
@@ -42,6 +44,17 @@ class ExtractChangeTests(unittest.TestCase):
             with self.subTest(body=body):
                 with self.assertRaises(ARCHIVE.ArchiveError):
                     ARCHIVE.extract_change(body)
+
+    def test_cli_reports_invalid_marker_without_traceback(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            body = Path(temporary) / "body.md"
+            body.write_text("OpenSpec-Change: ../unsafe\n", encoding="utf-8")
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                result = ARCHIVE.main(["extract-change", "--body-file", str(body)])
+        self.assertEqual(result, 1)
+        self.assertIn("error: invalid OpenSpec change ID", stderr.getvalue())
+        self.assertNotIn("Traceback", stderr.getvalue())
 
 
 class ArchiveChangeTests(unittest.TestCase):
@@ -88,7 +101,7 @@ class ArchiveChangeTests(unittest.TestCase):
                     with self.assertRaises(ARCHIVE.ArchiveError):
                         ARCHIVE.archive_change(self.root, "demo-change")
 
-    def test_rejects_malformed_json_and_command_failure(self) -> None:
+    def test_rejects_malformed_list_json_and_list_command_failure(self) -> None:
         with mock.patch.object(
             ARCHIVE, "run_openspec", return_value=self.completed([], "not json")
         ):
@@ -101,33 +114,109 @@ class ArchiveChangeTests(unittest.TestCase):
             with self.assertRaisesRegex(ARCHIVE.ArchiveError, "openspec list failed"):
                 ARCHIVE.archive_change(self.root, "demo-change")
 
-    def test_archives_in_order_and_rejects_escaped_archive_path(self) -> None:
+    def test_rejects_missing_openspec_executable_concisely(self) -> None:
+        with mock.patch.object(
+            ARCHIVE.subprocess, "run", side_effect=FileNotFoundError("openspec")
+        ):
+            with self.assertRaisesRegex(ARCHIVE.ArchiveError, "unavailable"):
+                ARCHIVE.run_openspec(["list", "--json"], self.root)
+
+    def test_rejects_pre_validation_and_archive_command_failures(self) -> None:
+        for failing_command in ("validate", "archive"):
+            with self.subTest(failing_command=failing_command):
+                responses = [
+                    self.completed([], json.dumps({"changes": [self.complete_change()]})),
+                    (
+                        subprocess.CompletedProcess([], 1, "", "validation failed")
+                        if failing_command == "validate"
+                        else self.completed([], "")
+                    ),
+                ]
+                if failing_command == "archive":
+                    responses.append(subprocess.CompletedProcess([], 1, "", "archive failed"))
+                with mock.patch.object(ARCHIVE, "run_openspec", side_effect=responses):
+                    with self.assertRaisesRegex(
+                        ARCHIVE.ArchiveError, f"openspec {failing_command}"
+                    ):
+                        ARCHIVE.archive_change(self.root, "demo-change")
+
+    def test_rejects_post_validation_failure(self) -> None:
         responses = [
             self.completed([], json.dumps({"changes": [self.complete_change()]})),
             self.completed([], ""),
             self.completed(
                 [],
                 json.dumps(
-                    {"name": "demo-change", "path": "../outside/demo-change"}
+                    {
+                        "change": "demo-change",
+                        "archivedAs": "2026-11-29-demo-change",
+                        "path": "openspec/changes/archive/2026-11-29-demo-change",
+                    }
                 ),
             ),
+            subprocess.CompletedProcess([], 1, "", "post validation failed"),
         ]
         with mock.patch.object(ARCHIVE, "run_openspec", side_effect=responses):
-            with self.assertRaisesRegex(ARCHIVE.ArchiveError, "archive path"):
+            with self.assertRaisesRegex(ARCHIVE.ArchiveError, "validate --all"):
                 ARCHIVE.archive_change(self.root, "demo-change")
 
-    def test_successful_archive_runs_full_validation_sequence(self) -> None:
+    def test_rejects_malformed_archive_json_and_unsafe_archive_paths(self) -> None:
+        cases = (
+            ("not json", "invalid JSON"),
+            (
+                json.dumps(
+                    {
+                        "change": "demo-change",
+                        "archivedAs": "demo-change",
+                        "path": "../outside/demo-change",
+                    }
+                ),
+                "archive path",
+            ),
+            (
+                json.dumps(
+                    {
+                        "change": "demo-change",
+                        "archivedAs": "demo-change",
+                        "path": "openspec/changes/archive/other-change",
+                    }
+                ),
+                "archive path",
+            ),
+        )
+        for archive_output, message in cases:
+            with self.subTest(archive_output=archive_output):
+                responses = [
+                    self.completed([], json.dumps({"changes": [self.complete_change()]})),
+                    self.completed([], ""),
+                    self.completed([], archive_output),
+                ]
+                with mock.patch.object(ARCHIVE, "run_openspec", side_effect=responses):
+                    with self.assertRaisesRegex(ARCHIVE.ArchiveError, message):
+                        ARCHIVE.archive_change(self.root, "demo-change")
+
+    def test_accepts_standard_unprefixed_archive_name(self) -> None:
+        ARCHIVE.archive_result(
+            {
+                "change": "demo-change",
+                "archivedAs": "demo-change",
+                "path": "openspec/changes/archive/demo-change",
+            },
+            "demo-change",
+            self.root,
+        )
+
+    def test_archives_in_order_with_standard_date_prefixed_output(self) -> None:
         responses = [
-            self.completed([], json.dumps([self.complete_change()])),
+            self.completed([], json.dumps({"changes": [self.complete_change()]})),
             self.completed([], ""),
             self.completed(
                 [],
                 json.dumps(
                     {
-                        "archived": {
-                            "name": "demo-change",
-                            "path": "openspec/changes/archive/demo-change",
-                        }
+                        "change": "demo-change",
+                        "archivedAs": "2026-11-29-demo-change",
+                        "path": "openspec/changes/archive/2026-11-29-demo-change",
                     }
                 ),
             ),

@@ -24,20 +24,37 @@ jobs:
       FEATURE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
       PR_BODY: ${{ github.event.pull_request.body }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Initialize archive diagnostics
+        shell: bash
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          LOG="$RUNNER_TEMP/openspec-archive.log"
+          : > "$LOG"
+          printf 'OpenSpec archive started for feature PR #%s.\nRun: %s\n' \
+            "$PR_NUMBER" "$RUN_URL" >> "$LOG"
+          printf 'ARCHIVE_LOG=%s\n' "$LOG" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
         with:
           ref: main
           fetch-depth: 0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Install pinned OpenSpec CLI
+        run: npm install -g @fission-ai/openspec@2.2.0
 
       - name: Archive one complete OpenSpec change
         id: archive
         shell: bash
         run: |
           set -Eeuo pipefail
-          LOG="$RUNNER_TEMP/openspec-archive.log"
+          LOG="$ARCHIVE_LOG"
           exec > >(tee -a "$LOG") 2>&1
+          printf 'Validating archive preconditions.\n'
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
-          printf 'log=%s\n' "$LOG" >> "$GITHUB_OUTPUT"
 
           [[ "$FEATURE_SHA" =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$FEATURE_SHA" HEAD
@@ -66,17 +83,28 @@ jobs:
 
           existing="$(gh pr list --head "$BRANCH" --state all \
             --json url,state,mergedAt)"
-          existing_url="$(jq -r \
-            '[.[] | select(.state == "OPEN" or .mergedAt != null)][0].url // empty' \
+          merged_url="$(jq -r \
+            '[.[] | select(.mergedAt != null)][0].url // empty' \
             <<<"$existing")"
-          if [[ -n "$existing_url" ]]; then
-            echo "Archive PR already exists: $existing_url"
-            printf 'archive_pr=%s\n' "$existing_url" >> "$GITHUB_OUTPUT"
-            gh workflow run quality-gates.yml --ref "$BRANCH"
+          if [[ -n "$merged_url" ]]; then
+            echo "Archive PR is already merged: $merged_url"
+            printf 'archive_pr=%s\n' "$merged_url" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          open_url="$(jq -r \
+            '[.[] | select(.state == "OPEN")][0].url // empty' <<<"$existing")"
+          if [[ -n "$open_url" ]]; then
+            echo "Archive PR is already open: $open_url"
+            printf 'archive_pr=%s\n' "$open_url" >> "$GITHUB_OUTPUT"
+            if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+              gh workflow run quality-gates.yml --ref "$BRANCH"
+            else
+              echo "Archive branch is absent; not dispatching quality gates."
+            fi
             exit 0
           fi
           if [[ "$(jq 'length' <<<"$existing")" -ne 0 ]]; then
-            echo "refusing to reuse branch with a closed, unmerged archive PR" >&2
+            echo "closed, unmerged archive PR exists for $BRANCH; reopen it or resolve it before retrying" >&2
             exit 1
           fi
 
@@ -90,6 +118,8 @@ jobs:
               echo "archive command produced no staged OpenSpec changes" >&2
               exit 1
             }
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -m "chore(openspec): archive ${CHANGE} (${SHORT_SHA})"
             git push origin "$BRANCH"
           fi
@@ -111,13 +141,15 @@ jobs:
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          printf 'Archive failed. See workflow run: %s\n' "$RUN_URL" >> "$ARCHIVE_LOG" || true
           gh pr comment "$PR_NUMBER" --body \
-            "OpenSpec archive automation failed. See workflow run: $RUN_URL"
+            "OpenSpec archive automation failed. See workflow run: $RUN_URL" \
+            || printf 'Could not comment on feature PR #%s.\n' "$PR_NUMBER" >> "$ARCHIVE_LOG"
 
       - name: Upload archive diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: openspec-archive-${{ github.run_id }}
-          path: ${{ steps.archive.outputs.log }}
+          path: ${{ runner.temp }}/openspec-archive.log
           if-no-files-found: warn

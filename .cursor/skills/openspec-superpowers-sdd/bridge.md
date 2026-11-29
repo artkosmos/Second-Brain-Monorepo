@@ -108,6 +108,21 @@ python3 scripts/sdd_state.py transition <change> archived
 python3 scripts/sdd_state.py cleanup <change> --confirm-feature-sha <feature-sha> --confirm-archive-sha <archive-sha>
 ```
 
+Every feature PR must contain exactly one
+`OpenSpec-Change: <change-id-or-none>` marker. Replace the placeholder with
+the active change ID for OpenSpec work; use `none` only when no OpenSpec change
+is involved. Archive PRs use `OpenSpec-Change: none`.
+
+`quality-gates.yml` runs OpenSpec/SDS validation, SDD tests, and backend and
+frontend static checks. When a feature PR merges, `archive-openspec.yml`
+deterministically creates or reuses its archive PR. An archive failure comments
+on the merged feature PR that triggered the run, not an archive PR.
+
+On the next local session, record archive status with `set-archive` as
+`failed`, `open`, or `merged`. A remediation branch begins from `main` only
+after human resolution. Cleanup remains SHA-guarded: confirm both the recorded
+feature SHA and archive SHA before deleting local state.
+
 For a final-review finding, set or retain an active verification task when it
 can be addressed in verification; otherwise transition `verification` to
 `implementation`. Follow the same review evidence, retry, block, and human

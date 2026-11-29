@@ -50,13 +50,16 @@ def parse_json(output: str, context: str) -> Any:
 
 
 def run_openspec(args: list[str], root: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["openspec", *args],
-        cwd=root,
-        text=True,
-        capture_output=True,
-        check=False,
-    )
+    try:
+        return subprocess.run(
+            ["openspec", *args],
+            cwd=root,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except OSError as error:
+        raise ArchiveError("openspec executable unavailable") from error
 
 
 def require_success(result: subprocess.CompletedProcess[str], command: str) -> None:
@@ -113,17 +116,22 @@ def archive_result(payload: Any, change: str, root: Path) -> None:
     archived: Any = payload.get("archived", payload.get("archive", payload))
     if not isinstance(archived, dict):
         raise ArchiveError("openspec archive returned invalid result")
-    name = archived.get("name")
+    name = archived.get("change", archived.get("name"))
+    archived_as = archived.get("archivedAs")
     path = archived.get("path")
-    if name != change or not isinstance(path, str):
+    if name != change or not isinstance(archived_as, str) or not isinstance(path, str):
         raise ArchiveError("openspec archive returned invalid result")
+    if archived_as != change and not re.fullmatch(
+        rf"\d{{4}}-\d{{2}}-\d{{2}}-{re.escape(change)}", archived_as
+    ):
+        raise ArchiveError("openspec archive returned unsafe archive path")
     archive_root = (root / "openspec" / "changes" / "archive").resolve()
     archived_path = (root / path).resolve()
     try:
         relative_path = archived_path.relative_to(archive_root)
     except ValueError as error:
         raise ArchiveError("openspec archive returned unsafe archive path") from error
-    if not relative_path.parts or archived_path.name != change:
+    if not relative_path.parts or archived_path.name != archived_as:
         raise ArchiveError("openspec archive returned unsafe archive path")
 
 
@@ -148,12 +156,15 @@ def archive_change(root: Path, change: str) -> None:
 
 
 def repo_root() -> Path:
-    result = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"],
-        text=True,
-        capture_output=True,
-        check=False,
-    )
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except OSError as error:
+        raise ArchiveError("git executable unavailable") from error
     if result.returncode:
         raise ArchiveError("must run inside a git repository")
     return Path(result.stdout.strip())
