@@ -173,9 +173,11 @@ class ArchiveChangeTests(unittest.TestCase):
                 [],
                 json.dumps(
                     {
-                        "change": "demo-change",
-                        "archivedAs": "2026-11-29-demo-change",
-                        "path": "openspec/changes/archive/2026-11-29-demo-change",
+                        "archive": {
+                            "change": "demo-change",
+                            "archivedAs": "2026-11-29-demo-change",
+                            "path": "openspec/changes/archive/2026-11-29-demo-change",
+                        }
                     }
                 ),
             ),
@@ -191,9 +193,11 @@ class ArchiveChangeTests(unittest.TestCase):
             (
                 json.dumps(
                     {
-                        "change": "demo-change",
-                        "archivedAs": "demo-change",
-                        "path": "../outside/demo-change",
+                        "archive": {
+                            "change": "demo-change",
+                            "archivedAs": "demo-change",
+                            "path": "../outside/demo-change",
+                        }
                     }
                 ),
                 "archive path",
@@ -201,9 +205,11 @@ class ArchiveChangeTests(unittest.TestCase):
             (
                 json.dumps(
                     {
-                        "change": "demo-change",
-                        "archivedAs": "demo-change",
-                        "path": "openspec/changes/archive/other-change",
+                        "archive": {
+                            "change": "demo-change",
+                            "archivedAs": "demo-change",
+                            "path": "openspec/changes/archive/other-change",
+                        }
                     }
                 ),
                 "archive path",
@@ -223,13 +229,27 @@ class ArchiveChangeTests(unittest.TestCase):
     def test_accepts_standard_unprefixed_archive_name(self) -> None:
         ARCHIVE.archive_result(
             {
-                "change": "demo-change",
-                "archivedAs": "demo-change",
-                "path": "openspec/changes/archive/demo-change",
+                "archive": {
+                    "change": "demo-change",
+                    "archivedAs": "demo-change",
+                    "path": "openspec/changes/archive/demo-change",
+                }
             },
             "demo-change",
             self.root,
         )
+
+    def test_rejects_unwrapped_archive_response(self) -> None:
+        with self.assertRaisesRegex(ARCHIVE.ArchiveError, "invalid result"):
+            ARCHIVE.archive_result(
+                {
+                    "change": "demo-change",
+                    "archivedAs": "demo-change",
+                    "path": "openspec/changes/archive/demo-change",
+                },
+                "demo-change",
+                self.root,
+            )
 
     def test_archives_in_order_with_standard_date_prefixed_output(self) -> None:
         responses = [
@@ -239,9 +259,11 @@ class ArchiveChangeTests(unittest.TestCase):
                 [],
                 json.dumps(
                     {
-                        "change": "demo-change",
-                        "archivedAs": "2026-11-29-demo-change",
-                        "path": "openspec/changes/archive/2026-11-29-demo-change",
+                        "archive": {
+                            "change": "demo-change",
+                            "archivedAs": "2026-11-29-demo-change",
+                            "path": "openspec/changes/archive/2026-11-29-demo-change",
+                        }
                     }
                 ),
             ),

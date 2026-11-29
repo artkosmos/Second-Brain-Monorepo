@@ -108,7 +108,7 @@ def active_change(root: Path, change: str) -> None:
 def archive_result(payload: Any, change: str, root: Path) -> None:
     if not isinstance(payload, dict):
         raise ArchiveError("openspec archive returned invalid JSON")
-    archived: Any = payload.get("archived", payload.get("archive", payload))
+    archived: Any = payload.get("archive")
     if not isinstance(archived, dict):
         raise ArchiveError("openspec archive returned invalid result")
     name = archived.get("change", archived.get("name"))

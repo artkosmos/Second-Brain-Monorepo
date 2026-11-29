@@ -42,6 +42,16 @@ jobs:
           ref: main
           fetch-depth: 0
 
+      - name: Verify merged feature SHA
+        id: verify_merge
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          exec > >(tee -a "$ARCHIVE_LOG") 2>&1
+          [[ "$FEATURE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$FEATURE_SHA" origin/main
+          printf 'Verified feature merge SHA is an ancestor of origin/main.\n'
+
       - name: Write untrusted PR body
         id: pr_body
         shell: bash
@@ -85,9 +95,6 @@ jobs:
           LOG="$ARCHIVE_LOG"
           exec > >(tee -a "$LOG") 2>&1
           printf 'Validating archive preconditions.\n'
-
-          [[ "$FEATURE_SHA" =~ ^[0-9a-f]{40}$ ]]
-          git merge-base --is-ancestor "$FEATURE_SHA" HEAD
 
           checks="$(gh pr checks "$PR_NUMBER" --json name,bucket)"
           jq -e '
@@ -163,13 +170,18 @@ jobs:
         shell: bash
         env:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WORKFLOW_URL: ${{ github.server_url }}/${{ github.repository }}/actions/workflows/archive-openspec.yml
+          JOB_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}#${{ github.job }}
         run: |
           {
             printf 'Archive failed. See workflow run: %s\n' "$RUN_URL"
-            printf 'Step outcomes: checkout=%s pr_body=%s extract=%s setup_node=%s install_openspec=%s archive=%s\n' \
-              "${{ steps.checkout.outcome }}" "${{ steps.pr_body.outcome }}" \
+            printf 'Workflow URL: %s\nJob URL: %s\n' "$WORKFLOW_URL" "$JOB_URL"
+            printf 'Step outcomes: checkout=%s verify_merge=%s pr_body=%s extract=%s setup_node=%s install_openspec=%s archive=%s\n' \
+              "${{ steps.checkout.outcome }}" "${{ steps.verify_merge.outcome }}" "${{ steps.pr_body.outcome }}" \
               "${{ steps.extract_change.outcome }}" "${{ steps.setup_node.outcome }}" \
               "${{ steps.install_openspec.outcome }}" "${{ steps.archive.outcome }}"
+            printf 'Expected operations: checkout main; verify merge SHA ancestry; write/extract PR marker; setup Node 22; install OpenSpec 2.2.0; archive one change.\n'
+            printf 'Action-owned checkout/setup stderr is in the linked GitHub run log; GitHub Actions does not expose it to later steps.\n'
           } >> "$ARCHIVE_LOG" || true
           gh pr comment "$PR_NUMBER" --body \
             "OpenSpec archive automation failed. See workflow run: $RUN_URL" \
