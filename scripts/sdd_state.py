@@ -306,6 +306,8 @@ def command_set_role(args: argparse.Namespace, root: Path) -> None:
 
 def command_set_task(args: argparse.Namespace, root: Path) -> None:
     path, state = load_state(root, args.change)
+    if state["status"] == "blocked":
+        raise StateError("cannot set task while state is blocked; unblock first")
     task = args.task or None
     if task and task != state["retry"]["task"]:
         state["retry"]["attempts"] = 0

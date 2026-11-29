@@ -1,71 +1,114 @@
 # OpenSpec → Superpowers execution bridge
 
-## Setup and planning
+Use `<change>` for the selected OpenSpec change. Run state commands from the
+repository root, after confirming `.sdd/` is ignored.
 
-Run all state mutations through `python3 scripts/sdd_state.py` after confirming
-`.sdd/` is ignored. For a new change, use OpenSpec artifacts for
-proposal/spec/design/tasks. Create `decision-log.md` for material decisions and
-their sources. Run strict validation, then initialize state and record G1
-evidence. G2 requires explicit human approval. Only then transition to
-`implementation_ready` and direct the user to start a new implementation chat.
+## Exact state commands
 
-## Implementation and resume
+| Command | Exact action | Allowed when |
+|---|---|---|
+| `init` | `python3 scripts/sdd_state.py init <change>` | New selected change entering discovery/planning; no state exists. |
+| `show` | `python3 scripts/sdd_state.py show <change>` | Any time, including blocked sessions. |
+| `transition` | `python3 scripts/sdd_state.py transition <change> <stage>` | Only the legal lifecycle edge and its gate guards; examples below. |
+| `set-gate` | `python3 scripts/sdd_state.py set-gate <change> <g1\|g2\|g3\|g4> <pending\|passed\|failed> --evidence "<evidence>"` | Record actual validation/review evidence; never manufacture a pass. |
+| `set-role` | `python3 scripts/sdd_state.py set-role <change> <role>` | When responsibility changes; set `human_owner` for escalation. |
+| `set-task` | `python3 scripts/sdd_state.py set-task <change> "<task-id>"` or `... ""` | Before/after one normal task only; fails while blocked. |
+| `retry` | `python3 scripts/sdd_state.py retry <change>` | Immediately after a failed task review; it blocks on the configured limit. |
+| `block` | `python3 scripts/sdd_state.py block <change> "<reason>"` | A blocker/spec conflict/escalation is discovered. |
+| `unblock` | `python3 scripts/sdd_state.py unblock <change> --next-action "<human-approved action>"` | Only after the human resolves the blocker; it is the only route back to active work. |
+| `set-pr` | `python3 scripts/sdd_state.py set-pr <change> --url <url> --head-sha <sha> [--merged-sha <sha>] [--checks-green]` | Record feature PR facts; merged SHA and green checks precede `awaiting_archive`. |
+| `set-archive` | `python3 scripts/sdd_state.py set-archive <change> [--pr-url <url>] [--head-sha <sha>] [--merged-sha <sha>] --status <pending\|failed\|open\|merged>` | Deterministic archive CI status or a recorded archive failure. |
+| `prepare-handoff` | `python3 scripts/sdd_state.py prepare-handoff <change> --summary "<branch, commit, diff, tasks, checks, findings, blockers>" --next-action "<exact next action>"` | Unfinished implementation, review, or PR-feedback session; also allowed while blocked. |
+| `cleanup` | `python3 scripts/sdd_state.py cleanup <change> --confirm-feature-sha <sha> --confirm-archive-sha <sha>` | Only `archived`, after merged archive and exact feature/archive SHA confirmation. |
 
-Require stage `implementation_ready` or `implementation`. Read, in order:
+## Planning and exact gates
 
-1. all OpenSpec files returned as `contextFiles` by
-   `openspec instructions apply --change <change> --json`;
-2. `.sdd/<change>/workflow-state.yaml`;
-3. the latest applicable handoff.
+Use OpenSpec artifacts for proposal/spec/design/tasks. Create `decision-log.md`
+for material decisions and sources. Strictly validate, then:
 
-Use the apply JSON as task/context/progress data only. It is not permission to
-run `openspec-apply-change`; that loop must never run in parallel with or
-instead of Superpowers SDD.
+```bash
+python3 scripts/sdd_state.py init <change>
+python3 scripts/sdd_state.py transition <change> planning
+python3 scripts/sdd_state.py set-gate <change> g1 passed --evidence "<strict validation>"
+# Explicit human approval:
+python3 scripts/sdd_state.py set-gate <change> g2 passed --evidence "<owner approval>"
+python3 scripts/sdd_state.py transition <change> implementation_ready
+```
 
-For each OpenSpec task, derive a stable task ID and:
+Tell the user to open a new implementation chat. A planning interruption or
+normal planning boundary uses OpenSpec artifact status plus state when
+available—not a prose handoff. `prepare-handoff` is not the normal planning
+boundary.
 
-1. Run `set-task <change> <task-id>` before dispatch.
-2. Create `.sdd/<change>/superpowers/tasks/<task-id>/brief.md`, `report.md`,
-   and `review.md`. Store or reference the diff package and check evidence
-   there. Maintain `.sdd/<change>/superpowers/progress.md`.
-3. Dispatch a fresh Superpowers `subagent-driven-development` implementer,
-   then a fresh task reviewer. Review both the spec and code quality.
-4. If review fails, invoke `scripts/sdd_state.py retry <change>`, fix with a
-   fresh implementer, and re-review. If the configured limit is exhausted,
-   stop: keep the task checkbox unchecked, prepare a handoff, and escalate to
-   the human owner.
-5. Only after clean spec and quality review, update that exact OpenSpec task
-   checkbox to `[x]`, append the evidence, and clear the active task with
-   `set-task <change> ""`.
+## Implementation, stable IDs, and checkbox protocol
 
-No human confirmation is required between ordinary tasks. `set-task` resets
-retry attempts only for a newly selected non-empty task; clearing or selecting
-the same task preserves them.
+Require `implementation_ready` or `implementation`. Read all `contextFiles`
+from the latest `openspec instructions apply --change <change> --json`, then
+state, then the latest applicable handoff. Apply JSON supplies only
+task/context/progress; never run `openspec-apply-change` as an implementation
+engine. Superpowers `subagent-driven-development` is the sole engine.
 
-## Gates, review, and PR
+The canonical task ID is the zero-padded OpenSpec CLI task ordinal plus the
+normalized task-title slug: `003-add-search-index`. Normalize by lowercasing,
+transliterating or dropping non-alphanumeric characters, collapsing each
+non-alphanumeric run to one `-`, and trimming `-`. Persist this exact ID in
+`active_task` and in `.sdd/<change>/superpowers/tasks/<task-id>/`. If the CLI
+task list, ordinal, title, source path, or artifacts change, stop. Re-evaluate
+OpenSpec requirements and G1/G2; never silently remap a task or evidence
+directory.
 
-G3 requires OpenSpec to report every task complete plus a clean per-task
-ledger: brief, implementation report/diff evidence, review, and checks.
-Then transition to `verification`. Perform a whole-branch review and
-project-specific checks. G4 needs evidence and no blocking finding before
-transitioning to `pr_open`. A final-review finding returns work to
-implementation and follows the same retry/escalation rules.
+For each incomplete task:
 
-Keep `.sdd/<change>` while handling PR feedback. After the feature PR merges,
-record the feature merged SHA and green checks, then transition to
-`awaiting_archive`. Deterministic CI creates the archive PR; the normal archive
-path uses no LLM. On conflict or validation failure, stop and record it.
-Human/agent remediation begins from main; never mutate main or delete state.
-After the archive PR merges, record its SHA, transition to `archived`, and run
-guarded cleanup only with both exact SHA confirmations.
+1. Use the latest apply JSON `sourcePath` and `line` to locate the checkbox.
+   Before editing, verify that line still contains the expected unchecked
+   checkbox and task text.
+2. Run `set-task`; create `brief.md`, `report.md`, `review.md`, diff/check
+   references, and update `.sdd/<change>/superpowers/progress.md`.
+3. Dispatch a fresh implementer, then a fresh task reviewer for both spec and
+   code quality. On a failure run `retry`, then a fresh fix/review cycle.
+4. On retry exhaustion, state is blocked: do not start another task, alter the
+   checkbox, or continue under deadline pressure. Set `human_owner`, prepare a
+   handoff, and wait for an explicit `unblock`.
+5. Only after clean review, flip that verified source line to `[x]`, append
+   evidence, clear the active task, rerun apply JSON, and confirm its progress
+   incremented for that exact task.
 
-## Handoffs and escalation
+## G3, G4, PR, and archive sequence
 
-On an interrupted implementation/review—or before an unfinished chat ends—run
-`prepare-handoff`. Include branch, commit, diff, completed tasks, active task,
-checks, findings, blockers, and the exact next action. The planning-to-
-implementation boundary uses approved artifacts plus state, not a handoff.
+G3 requires every task complete in the rerun apply output and clean per-task
+brief/report/diff/check/review evidence:
 
-Escalate rather than improvising for scope/spec conflicts, new requirements,
-blocked work, retry exhaustion, sensitive or destructive changes, migration,
-public contract, or auth/security work. Deadlines do not change these rules.
+```bash
+python3 scripts/sdd_state.py set-gate <change> g3 passed --evidence "<ledger summary>"
+python3 scripts/sdd_state.py transition <change> verification
+```
+
+After whole-branch review and project checks have no blocking finding:
+
+```bash
+python3 scripts/sdd_state.py set-gate <change> g4 passed --evidence "<review and checks>"
+python3 scripts/sdd_state.py transition <change> pr_open
+python3 scripts/sdd_state.py set-pr <change> --url <pr-url> --head-sha <head-sha> --merged-sha <feature-sha> --checks-green
+python3 scripts/sdd_state.py transition <change> awaiting_archive
+# Deterministic CI owns normal archive creation; no LLM.
+python3 scripts/sdd_state.py set-archive <change> --pr-url <archive-pr-url> --merged-sha <archive-sha> --status merged
+python3 scripts/sdd_state.py transition <change> archived
+python3 scripts/sdd_state.py cleanup <change> --confirm-feature-sha <feature-sha> --confirm-archive-sha <archive-sha>
+```
+
+On archive conflict/validation failure, record `set-archive ... --status
+failed`, preserve `.sdd`, and stop. Human/agent remediation starts on a branch
+from main; never mutate main, resolve conflicts automatically, or clean early.
+
+## Handoffs, precedence, and blocked sessions
+
+The utility alone generates
+`.sdd/<change>/handoffs/<timestamp>.md`. Its summary must include branch,
+commit, diff, completed tasks, active task, checks, findings, blockers, and
+one exact next action.
+
+Precedence is exact: `openspec/` > `workflow-state.yaml` > latest applicable
+handoff > chat. A handoff never changes scope. Under deadline pressure the
+same order, reviews, gates, retry limit, and escalation apply. While blocked,
+`show` and `prepare-handoff` remain available, but `set-task` fails; only a
+human-approved `unblock` returns the change to active work.

@@ -139,6 +139,26 @@ class SddStateTests(unittest.TestCase):
         self.command("set-task", "demo", "task-2")
         self.assertEqual(self.state()["retry"]["attempts"], 0)
 
+    def test_blocked_state_rejects_task_switch_until_unblocked(self) -> None:
+        self.command("init", "demo")
+        self.command("set-task", "demo", "task-1")
+        self.command("block", "demo", "human decision required")
+        result = self.command("set-task", "demo", "task-2", success=False)
+        self.assertIn("blocked", result.stderr)
+        self.assertEqual(self.state()["active_task"], "task-1")
+        self.command("show", "demo")
+        self.command(
+            "prepare-handoff",
+            "demo",
+            "--summary",
+            "Blocked task.",
+            "--next-action",
+            "Obtain a human decision.",
+        )
+        self.command("unblock", "demo", "--next-action", "Resume task-1.")
+        self.command("set-task", "demo", "task-2")
+        self.assertEqual(self.state()["active_task"], "task-2")
+
     def test_loads_legacy_retry_state(self) -> None:
         self.command("init", "demo")
         state = self.state()
