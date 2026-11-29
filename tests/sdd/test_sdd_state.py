@@ -277,6 +277,27 @@ class SddStateTests(unittest.TestCase):
         )
         self.command("set-gate", "demo", "g3", "passed", "--evidence", "reviewed")
         self.command("transition", "demo", "verification")
+        self.command("set-task", "demo", "final-review")
+        self.command(
+            "set-gate", "demo", "g4", "passed", "--evidence", "reviewed", success=False
+        )
+        state = self.state()
+        state["gates"]["g4"]["status"] = "passed"
+        self.state_path().write_text(json.dumps(state), encoding="utf-8")
+        self.command("transition", "demo", "pr_open", success=False)
+        review = self.review_file(
+            "final-review", "Spec compliance: PASS\nTask quality: APPROVED\n"
+        )
+        self.command(
+            "complete-task", "demo", "--task", "final-review", "--evidence-file", str(review)
+        )
+        self.command("set-gate", "demo", "g4", "passed", "--evidence", "reviewed")
+        self.command("transition", "demo", "pr_open")
+
+    def test_g4_pass_rejects_blocked_state(self) -> None:
+        self.initialize_to_implementation()
+        self.command("set-gate", "demo", "g3", "passed", "--evidence", "reviewed")
+        self.command("transition", "demo", "verification")
         self.command("block", "demo", "decision required")
         self.command(
             "set-gate", "demo", "g4", "passed", "--evidence", "reviewed", success=False

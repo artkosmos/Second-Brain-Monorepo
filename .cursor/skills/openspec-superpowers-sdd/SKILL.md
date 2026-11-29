@@ -39,6 +39,8 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 - Implementation and review always use Superpowers
   `subagent-driven-development`.
 - Speed or deadlines never bypass review, retries, gates, or escalation.
+- After clean review, verify and update the exact OpenSpec checkbox, confirm
+  apply progress, and append evidence before `complete-task` clears state.
 - Do not change/relax the spec, absorb scope, resolve a spec conflict, continue
   blocked work, mutate main during archive failure, or delete `.sdd` early.
 - Before ending unfinished implementation/review, run `prepare-handoff` with

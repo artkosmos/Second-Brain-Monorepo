@@ -54,7 +54,8 @@ additional guards:
 - `planning -> implementation_ready`: G1 and G2 passed.
 - `implementation_ready -> implementation`: G2 passed.
 - `implementation -> verification`: G3 passed and no active task.
-- `verification -> pr_open`: G4 passed and status is not blocked.
+- `verification -> pr_open`: G4 passed, no active task, and status is not
+  blocked.
 - `pr_open -> awaiting_archive`: feature PR has a merged SHA and green checks.
 - `awaiting_archive -> archived`: archive PR is merged and has a merged SHA.
 

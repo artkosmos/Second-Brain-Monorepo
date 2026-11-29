@@ -257,8 +257,12 @@ def allowed_transition(state: dict[str, Any], target: str) -> None:
         if gates["g3"]["status"] != "passed" or state["active_task"] is not None:
             raise StateError("G3 must pass and active_task must be empty")
     elif (current, target) == ("verification", "pr_open"):
-        if gates["g4"]["status"] != "passed" or state["status"] == "blocked":
-            raise StateError("G4 must pass and state must not be blocked")
+        if (
+            gates["g4"]["status"] != "passed"
+            or state["status"] == "blocked"
+            or state["active_task"] is not None
+        ):
+            raise StateError("G4 must pass with no active task and state must not be blocked")
     elif (current, target) == ("pr_open", "awaiting_archive"):
         pr = state["pull_request"]
         if not pr["merged_sha"] or not pr["checks_green"]:
@@ -295,8 +299,9 @@ def command_set_gate(args: argparse.Namespace, root: Path) -> None:
     if args.status == "passed" and args.gate == "g3":
         if state["active_task"] is not None or state["status"] == "blocked":
             raise StateError("cannot pass G3 with an active task or blocked state")
-    if args.status == "passed" and args.gate == "g4" and state["status"] == "blocked":
-        raise StateError("cannot pass G4 while state is blocked")
+    if args.status == "passed" and args.gate == "g4":
+        if state["status"] == "blocked" or state["active_task"] is not None:
+            raise StateError("cannot pass G4 with an active task or blocked state")
     state["gates"][args.gate] = {
         "status": args.status, "evidence": args.evidence, "updated_at": now(),
     }

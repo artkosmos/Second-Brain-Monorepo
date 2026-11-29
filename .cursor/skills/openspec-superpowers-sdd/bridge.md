@@ -76,10 +76,14 @@ For each incomplete task:
    checkbox, or continue under deadline pressure. Set `human_owner`, prepare a
    handoff, and wait for an explicit `unblock`.
 5. Only after `review.md` contains both `Spec compliance: PASS` and
-   `Task quality: APPROVED`, run
-   `complete-task --task <task-id> --evidence-file <review.md>`. Then flip
-   that verified source line to `[x]`, append evidence, rerun apply JSON, and
-   confirm its progress incremented for that exact task.
+   `Task quality: APPROVED`, fetch the latest apply JSON again and verify its
+   `sourcePath`/`line` still contains the expected unchecked task text. Flip
+   that exact checkbox to `[x]`, rerun
+   `openspec instructions apply --change <change> --json`, and confirm
+   progress incremented for that task. Append ledger evidence, then run
+   `complete-task --task <task-id> --evidence-file <review.md>` to clear the
+   active task and reset retries. If source verification, checkbox update, or
+   progress confirmation fails, stop with the active task intact.
 
 ## G3, G4, PR, and archive sequence
 
@@ -103,6 +107,12 @@ python3 scripts/sdd_state.py set-archive <change> --pr-url <archive-pr-url> --me
 python3 scripts/sdd_state.py transition <change> archived
 python3 scripts/sdd_state.py cleanup <change> --confirm-feature-sha <feature-sha> --confirm-archive-sha <archive-sha>
 ```
+
+For a final-review finding, set or retain an active verification task when it
+can be addressed in verification; otherwise transition `verification` to
+`implementation`. Follow the same review evidence, retry, block, and human
+escalation loop. G4 cannot pass until every finding is resolved and the active
+task is cleared.
 
 On archive conflict/validation failure, record `set-archive ... --status
 failed`, preserve `.sdd`, and stop. Human/agent remediation starts on a branch
