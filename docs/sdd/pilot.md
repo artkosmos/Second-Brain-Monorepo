@@ -62,6 +62,15 @@ exact feature and archive SHAs. A second cleanup invocation proves idempotency
 and, immediately after that subprocess returns, asserts that both the change
 state and cleanup tombstone are absent.
 
+The unit suite complements the pilot with lifecycle defenses: G3/G4 cannot
+pass outside implementation/verification, direct task work in `pr_open` is
+rejected, and unresolved feedback re-enters implementation with G3/G4
+invalidation while PR metadata remains intact. It also proves that active,
+blocked, or stale-G4 PR state cannot await archive, and that resolved feedback
+requires fresh G3/G4 before returning to `pr_open`. Archive recovery covers
+both ordinary dated archive names and change IDs that already begin with a
+valid date, without adding a second date prefix.
+
 ## Observed checks
 
 - `openspec --version` matches `2.2.x`; the test skips only when the executable

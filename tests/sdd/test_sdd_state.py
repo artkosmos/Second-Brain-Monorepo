@@ -115,9 +115,9 @@ class SddStateTests(unittest.TestCase):
 
     def initialize_to_implementation(self) -> None:
         self.command("init", "demo")
+        self.command("transition", "demo", "planning")
         self.command("set-gate", "demo", "g1", "passed", "--evidence", "spec validated")
         self.command("set-gate", "demo", "g2", "passed", "--evidence", "human approved")
-        self.command("transition", "demo", "planning")
         self.command("transition", "demo", "implementation_ready")
         self.command("transition", "demo", "implementation")
 
@@ -258,16 +258,13 @@ class SddStateTests(unittest.TestCase):
             "retry", "demo", "--task", "task-1", "--evidence-file", str(outside),
             success=False,
         )
-        self.command("set-task", "demo", "task-1")
-        self.command(
-            "retry", "demo", "--task", "task-1", "--evidence-file", str(outside),
-            success=False,
-        )
+        self.command("set-task", "demo", "task-1", success=False)
+        self.command("transition", "demo", "planning")
         self.command("set-gate", "demo", "g1", "passed", "--evidence", "spec validated")
         self.command("set-gate", "demo", "g2", "passed", "--evidence", "human approved")
-        self.command("transition", "demo", "planning")
         self.command("transition", "demo", "implementation_ready")
         self.command("transition", "demo", "implementation")
+        self.command("set-task", "demo", "task-1")
         review = self.review_file("task-1", "Spec compliance: PASS\nTask quality: APPROVED\n")
         self.command(
             "retry", "demo", "--task", "task-2", "--evidence-file", str(review),
@@ -415,6 +412,8 @@ class SddStateTests(unittest.TestCase):
 
     def test_g4_requires_exact_final_review_and_verification_evidence(self) -> None:
         self.initialize_to_implementation()
+        self.pass_g3()
+        self.command("transition", "demo", "verification")
         final_review = self.gate_file(
             "final-review.md",
             "Spec compliance: PASS\n"
@@ -473,6 +472,25 @@ class SddStateTests(unittest.TestCase):
         self.pass_g4("reviewed")
         self.command("transition", "demo", "pr_open")
 
+    def test_g3_and_g4_pass_only_in_their_bound_stages(self) -> None:
+        self.command("init", "demo")
+        g3 = self.command(
+            "set-gate", "demo", "g3", "passed", "--evidence", "reviewed",
+            success=False,
+        )
+        self.assertIn("G3 can pass only in implementation stage", g3.stderr)
+
+        self.command("transition", "demo", "planning")
+        self.command("set-gate", "demo", "g1", "passed", "--evidence", "validated")
+        self.command("set-gate", "demo", "g2", "passed", "--evidence", "approved")
+        self.command("transition", "demo", "implementation_ready")
+        self.command("transition", "demo", "implementation")
+        g4 = self.command(
+            "set-gate", "demo", "g4", "passed", "--evidence", "reviewed",
+            success=False,
+        )
+        self.assertIn("G4 can pass only in verification stage", g4.stderr)
+
     def test_g4_pass_rejects_blocked_state(self) -> None:
         self.initialize_to_implementation()
         self.pass_g3("reviewed")
@@ -526,7 +544,6 @@ class SddStateTests(unittest.TestCase):
     def test_implementation_task_invalidates_g3_and_g4(self) -> None:
         self.initialize_to_implementation()
         self.pass_g3()
-        self.pass_g4()
 
         self.command("set-task", "demo", "implementation-fix")
 
@@ -643,6 +660,90 @@ class SddStateTests(unittest.TestCase):
             "set-archive", "demo", "--pr-url", "https://example.test/pr/2", "--merged-sha", "fed", "--status", "merged"
         )
         self.command("transition", "demo", "archived")
+
+    def test_pr_feedback_requires_reentry_and_fresh_gates(self) -> None:
+        self.initialize_to_implementation()
+        self.pass_g3()
+        self.command("transition", "demo", "verification")
+        self.pass_g4()
+        self.command("transition", "demo", "pr_open")
+        self.command(
+            "set-pr", "demo", "--url", "https://example.test/pr/1",
+            "--head-sha", "abc",
+        )
+
+        direct = self.command("set-task", "demo", "pr-feedback", success=False)
+        self.assertIn(
+            "task action requires implementation or verification stage",
+            direct.stderr,
+        )
+
+        self.command("transition", "demo", "implementation")
+        state = self.state()
+        self.assertEqual(
+            state["pull_request"],
+            {
+                "url": "https://example.test/pr/1",
+                "head_sha": "abc",
+                "merged_sha": None,
+                "checks_green": False,
+            },
+        )
+        for gate_name in ("g3", "g4"):
+            self.assertEqual(state["gates"][gate_name]["status"], "pending")
+            self.assertIn("pr_open -> implementation", state["gates"][gate_name]["evidence"])
+
+        self.command("set-task", "demo", "pr-feedback")
+        review = self.review_file(
+            "pr-feedback", "Spec compliance: PASS\nTask quality: APPROVED\n"
+        )
+        self.command(
+            "complete-task", "demo", "--task", "pr-feedback",
+            "--evidence-file", str(review),
+        )
+        self.command("transition", "demo", "verification", success=False)
+        self.pass_g3("fresh review after PR feedback")
+        self.command("transition", "demo", "verification")
+        self.command("transition", "demo", "pr_open", success=False)
+        self.pass_g4("fresh final review after PR feedback")
+        self.command("transition", "demo", "pr_open")
+        self.assertEqual(self.state()["pull_request"]["url"], "https://example.test/pr/1")
+
+    def test_awaiting_archive_rejects_unresolved_feedback_state(self) -> None:
+        self.initialize_to_implementation()
+        self.pass_g3()
+        self.command("transition", "demo", "verification")
+        self.pass_g4()
+        self.command("transition", "demo", "pr_open")
+        self.command(
+            "set-pr", "demo", "--url", "https://example.test/pr/1",
+            "--head-sha", "abc", "--merged-sha", "def", "--checks-green",
+        )
+        clean = self.state()
+
+        cases = (
+            ("active task", {"active_task": "pr-feedback"}, "active_task must be empty"),
+            ("blocked", {"status": "blocked"}, "state is blocked"),
+            (
+                "stale G4",
+                {"gates": {**clean["gates"], "g4": {
+                    **clean["gates"]["g4"], "status": "pending",
+                }}},
+                "fresh G4 must pass",
+            ),
+        )
+        for name, changes, expected in cases:
+            with self.subTest(name=name):
+                state = json.loads(json.dumps(clean))
+                state.update(changes)
+                self.state_path().write_text(json.dumps(state), encoding="utf-8")
+                result = self.command(
+                    "transition", "demo", "awaiting_archive", success=False
+                )
+                self.assertIn(expected, result.stderr)
+
+        self.state_path().write_text(json.dumps(clean), encoding="utf-8")
+        self.command("transition", "demo", "awaiting_archive")
 
     def test_cleanup_requires_matching_shas_and_is_idempotent(self) -> None:
         self.archive_state()

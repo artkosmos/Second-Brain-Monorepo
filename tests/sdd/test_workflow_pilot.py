@@ -225,9 +225,9 @@ print(json.dumps({
 
     def prepare_implementation(self, change: str) -> None:
         self.state_command("init", change)
+        self.state_command("transition", change, "planning")
         self.state_command("set-gate", change, "g1", "passed", "--evidence", "strict spec validation passed")
         self.state_command("set-gate", change, "g2", "passed", "--evidence", "human plan approval recorded")
-        self.state_command("transition", change, "planning")
         self.state_command("transition", change, "implementation_ready")
         self.state_command("transition", change, "implementation")
 

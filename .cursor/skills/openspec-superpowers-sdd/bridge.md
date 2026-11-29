@@ -10,9 +10,9 @@ repository root, after confirming `.sdd/` is ignored.
 | `init` | `python3 scripts/sdd_state.py init <change>` | New selected change entering discovery/planning; no state exists. |
 | `show` | `python3 scripts/sdd_state.py show <change>` | Any time, including blocked sessions. |
 | `transition` | `python3 scripts/sdd_state.py transition <change> <stage>` | Only the legal lifecycle edge and its gate guards; examples below. |
-| `set-gate` | `python3 scripts/sdd_state.py set-gate <change> <g1\|g2\|g3\|g4> <pending\|passed\|failed> --evidence "<evidence>" [--evidence-file <path>]` | Passed gates require a non-empty summary. Passed G3/G4 additionally require their exact machine-readable evidence file. |
+| `set-gate` | `python3 scripts/sdd_state.py set-gate <change> <g1\|g2\|g3\|g4> <pending\|passed\|failed> --evidence "<evidence>" [--evidence-file <path>]` | Passed gates require a non-empty summary. G1 passes only in discovery/planning, G2 only in planning, G3 only in implementation, and G4 only in verification. Passed G3/G4 additionally require their exact machine-readable evidence file. |
 | `set-role` | `python3 scripts/sdd_state.py set-role <change> <role>` | When responsibility changes; set `human_owner` for escalation. |
-| `set-task` | `python3 scripts/sdd_state.py set-task <change> "<task-id>"` | Start a non-empty task only when none is active; same task is a no-op; task hopping/clearing and blocked state fail. An implementation task atomically invalidates G3/G4; a verification task invalidates G4. |
+| `set-task` | `python3 scripts/sdd_state.py set-task <change> "<task-id>"` | Implementation/verification only. Start a non-empty task only when none is active; same task is a no-op; task hopping/clearing and blocked state fail. An implementation task atomically invalidates G3/G4; a verification task invalidates G4. In `pr_open`, transition to implementation before recording feedback work. |
 | `complete-task` | `python3 scripts/sdd_state.py complete-task <change> --task <id> --evidence-file <path>` | Active implementation/verification task only, after a clean review file inside that task's evidence directory. |
 | `retry` | `python3 scripts/sdd_state.py retry <change> --task <id> --evidence-file <path>` | Active implementation/verification task only, immediately after a failed/changes-required review file inside that task directory. |
 | `block` | `python3 scripts/sdd_state.py block <change> "<reason>"` | A blocker/spec conflict/escalation is discovered. |
@@ -153,6 +153,27 @@ frontend static checks. When a feature PR merges, `archive-openspec.yml`
 deterministically creates or reuses its archive PR. An archive failure comments
 on the merged feature PR that triggered the run, not an archive PR.
 
+Unresolved feature-PR feedback re-enters the implementation loop:
+
+```bash
+python3 scripts/sdd_state.py transition <change> implementation
+python3 scripts/sdd_state.py set-task <change> "<feedback-task-id>"
+# implement, review/retry, update the exact checkbox and ledger, then complete-task
+python3 scripts/sdd_state.py set-gate <change> g3 passed \
+  --evidence "<fresh ledger summary>" \
+  --evidence-file ".sdd/<change>/superpowers/progress.md"
+python3 scripts/sdd_state.py transition <change> verification
+python3 scripts/sdd_state.py set-gate <change> g4 passed \
+  --evidence "<fresh final review and checks>" \
+  --evidence-file ".sdd/<change>/superpowers/final-review.md"
+python3 scripts/sdd_state.py transition <change> pr_open
+```
+
+The `pr_open -> implementation` transition invalidates G3/G4 but retains
+feature PR metadata and evidence history. Direct task work in `pr_open` fails.
+`pr_open -> awaiting_archive` additionally rejects an active task, blocked
+state, or non-passed fresh G4 even when merged-SHA/check metadata is present.
+
 On the next local session, record archive status with `set-archive` as
 `failed`, `open`, or `merged`. A remediation branch begins from `main` only
 after human resolution. Cleanup remains SHA-guarded: confirm both the recorded
@@ -173,9 +194,11 @@ On archive conflict/validation failure, record `set-archive ... --status
 failed`, preserve `.sdd`, and stop. Human/agent remediation starts on a branch
 from main; never mutate main, resolve conflicts automatically, or clean early.
 Archive commits record `OpenSpec-Archive-Path:
-openspec/changes/archive/YYYY-MM-DD-<change>`. Recovery validates that exact
-safe path and, when replay occurs on another date, atomically renames the one
-newly generated current-date directory to the recorded path before strict
+openspec/changes/archive/<archive-name>`. OpenSpec uses `<change>` unchanged
+when it already begins with a valid `YYYY-MM-DD-`; otherwise the name is
+`YYYY-MM-DD-<change>`. Recovery validates both exact safe forms without
+doubling a date and, when replay occurs on another date, atomically renames the
+one newly generated current-date directory to the recorded path before strict
 validation, staging, and exact tree comparison.
 
 ## Handoffs, precedence, and blocked sessions

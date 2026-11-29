@@ -67,6 +67,47 @@ class ArchiveRecoveryTests(unittest.TestCase):
             self.repo, "demo", self.feature, self.base, self.archive, "main"
         )
 
+    def date_prefixed_fixture(
+        self, change: str, archived_name: str
+    ) -> tuple[tempfile.TemporaryDirectory, Path, str, str, str]:
+        temporary = tempfile.TemporaryDirectory()
+        repo = Path(temporary.name)
+
+        def run(*args: str) -> str:
+            result = subprocess.run(
+                ["git", *args], cwd=repo, text=True, capture_output=True
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stdout.strip()
+
+        run("init", "-q")
+        run("config", "user.name", "Test")
+        run("config", "user.email", "test@example.test")
+        active = repo / "openspec" / "changes" / change
+        active.mkdir(parents=True)
+        (active / "tasks.md").write_text("- [x] 1.1 Done\n", encoding="utf-8")
+        run("add", ".")
+        run("commit", "-qm", "feature")
+        feature = run("rev-parse", "HEAD")
+        (repo / "README.md").write_text("main advanced\n", encoding="utf-8")
+        run("add", ".")
+        run("commit", "-qm", "base")
+        base = run("rev-parse", "HEAD")
+        run("branch", "main")
+        archive = repo / "openspec" / "changes" / "archive" / archived_name
+        archive.parent.mkdir(parents=True)
+        shutil.move(str(active), str(archive))
+        run("add", "openspec")
+        run(
+            "commit", "-qm",
+            f"chore(openspec): archive {change}\n\n"
+            f"OpenSpec-Change: {change}\n"
+            f"Feature-Merge-SHA: {feature}\n"
+            f"Archive-Base-SHA: {base}\n"
+            f"OpenSpec-Archive-Path: openspec/changes/archive/{archived_name}",
+        )
+        return temporary, repo, feature, base, run("rev-parse", "HEAD")
+
     def test_accepts_one_deterministic_archive_commit(self) -> None:
         self.validate()
 
@@ -193,6 +234,53 @@ class ArchiveRecoveryTests(unittest.TestCase):
                         "openspec/changes/archive/2026-11-29-demo", runner,
                         lambda _path: None,
                     )
+
+    def test_accepts_date_prefixed_change_without_doubling_date(self) -> None:
+        change = "2026-11-29-demo"
+        temporary, repo, feature, base, archive = self.date_prefixed_fixture(
+            change, change
+        )
+        try:
+            path = RECOVERY.validate_provenance(
+                repo, change, feature, base, archive, "main"
+            )
+            self.assertEqual(path, f"openspec/changes/archive/{change}")
+
+            def reproduce(worktree: Path, selected_change: str) -> None:
+                source = worktree / "openspec" / "changes" / selected_change
+                destination = (
+                    worktree / "openspec" / "changes" / "archive" / selected_change
+                )
+                destination.parent.mkdir(parents=True)
+                shutil.move(str(source), str(destination))
+
+            RECOVERY.require_reproduced_tree(
+                repo, change, base, archive, path, reproduce, lambda _path: None,
+                current_date="2026-11-30",
+            )
+        finally:
+            temporary.cleanup()
+
+    def test_rejects_malformed_or_mismatched_date_prefixed_archive_names(self) -> None:
+        rejected = (
+            ("2026-02-30-demo", "2026-02-30-demo"),
+            ("2026-11-29-demo", "2026-11-29-2026-11-29-demo"),
+            ("2026-11-29-demo", "2026-11-30-demo"),
+        )
+        for change, archived_name in rejected:
+            with self.subTest(change=change, archived_name=archived_name):
+                temporary, repo, feature, base, archive = self.date_prefixed_fixture(
+                    change, archived_name
+                )
+                try:
+                    with self.assertRaisesRegex(
+                        RECOVERY.RecoveryError, "archive path"
+                    ):
+                        RECOVERY.validate_provenance(
+                            repo, change, feature, base, archive, "main"
+                        )
+                finally:
+                    temporary.cleanup()
 
 
 if __name__ == "__main__":

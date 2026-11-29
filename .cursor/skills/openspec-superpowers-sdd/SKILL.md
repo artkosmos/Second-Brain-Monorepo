@@ -24,11 +24,12 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 | Phase | Required action |
 |---|---|
 | Discovery | Default to OpenSpec explore; use brainstorming only for new or ambiguous product/UX work; use grilling only for high-risk, contradictory, migration, public-contract, or auth/security escalation. |
-| Planning | Author proposal/spec/design/tasks; record material decisions and sources in `decision-log.md`; run strict validation before G1; initialize local state and set G1 only with evidence. |
-| Approval | Set G2 only after explicit human approval, transition to `implementation_ready`, and ask the user to open a new implementation chat. Planning interruption/boundary intentionally uses authoritative OpenSpec artifacts plus state—not a prose handoff, which could become stale competing requirements. |
+| Planning | Author proposal/spec/design/tasks; record material decisions and sources in `decision-log.md`; run strict validation before G1; initialize local state and set G1 only in discovery/planning with evidence. |
+| Approval | In planning, set G2 only after explicit human approval, transition to `implementation_ready`, and ask the user to open a new implementation chat. Planning interruption/boundary intentionally uses authoritative OpenSpec artifacts plus state—not a prose handoff, which could become stale competing requirements. |
 | Implementation | Require `implementation_ready` or `implementation`; read state, latest applicable handoff, and every OpenSpec `contextFiles`; follow `bridge.md`. |
-| Verification | Pass G3 only through real OpenSpec completion checks and the exact `progress.md` ledger format; transition to `verification`; exact final-review verdicts and verification evidence pass G4 before `pr_open`. |
-| Archive | Preserve `.sdd/<change>` through PR feedback; record merged feature SHA/checks, transition to `awaiting_archive`, and use deterministic CI for archive. |
+| Verification | Pass G3 only in implementation through real OpenSpec completion checks and the exact `progress.md` ledger format; transition to `verification`; only there may exact final-review verdicts and verification evidence pass G4 before `pr_open`. |
+| PR feedback | Preserve PR metadata/history; unresolved feedback transitions `pr_open -> implementation`, invalidating G3/G4. Run the normal task/review/retry/checkbox/evidence loop, then fresh G3, verification, fresh G4, and return to `pr_open`. |
+| Archive | Preserve `.sdd/<change>` through PR feedback. Only with no active task/block, fresh passed G4, merged feature SHA, and green checks may `pr_open` transition to `awaiting_archive`; deterministic CI owns archive creation. |
 | Cleanup | Use guarded cleanup only after archive PR merge and exact SHA confirmation. |
 
 ## Non-negotiable rules
@@ -46,7 +47,9 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
   satisfy them.
 - Starting implementation work invalidates G3/G4; starting a verification
   finding invalidates G4. Returning from verification to implementation also
-  invalidates both. Never reuse a stale pass after fixes.
+  invalidates both. PR feedback must first transition `pr_open` to
+  implementation, which retains PR metadata while invalidating both gates.
+  Never reuse a stale pass after fixes.
 - Do not change/relax the spec, absorb scope, resolve a spec conflict, continue
   blocked work, mutate main during archive failure, or delete `.sdd` early.
 - Before ending unfinished implementation/review, run `prepare-handoff` with

@@ -18,6 +18,29 @@ class RecoveryError(Exception):
     """An expected recovery validation error."""
 
 
+CHANGE_NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")
+DATE_PREFIX = re.compile(r"(\d{4}-\d{2}-\d{2})-.+")
+
+
+def expected_archive_name(change: str, archive_date: str | None = None) -> str:
+    if not CHANGE_NAME.fullmatch(change):
+        raise RecoveryError("archive path trailer is unsafe or mismatched")
+    prefix = DATE_PREFIX.fullmatch(change)
+    if prefix:
+        try:
+            date.fromisoformat(prefix.group(1))
+        except ValueError as error:
+            raise RecoveryError("archive path trailer has an invalid date") from error
+        return change
+    if archive_date is None:
+        raise RecoveryError("archive path trailer is unsafe or mismatched")
+    try:
+        normalized = date.fromisoformat(archive_date).isoformat()
+    except ValueError as error:
+        raise RecoveryError("archive path trailer has an invalid date") from error
+    return f"{normalized}-{change}"
+
+
 def git(
     root: Path, *arguments: str, check: bool = True
 ) -> subprocess.CompletedProcess[str]:
@@ -49,16 +72,14 @@ def commit_trailers(root: Path, commit: str) -> dict[str, list[str]]:
 
 
 def validate_archive_path(change: str, archive_path: str) -> str:
-    match = re.fullmatch(
-        rf"openspec/changes/archive/(\d{{4}}-\d{{2}}-\d{{2}})-{re.escape(change)}",
-        archive_path,
-    )
-    if not match:
+    prefix = "openspec/changes/archive/"
+    if not archive_path.startswith(prefix):
         raise RecoveryError("archive path trailer is unsafe or mismatched")
-    try:
-        date.fromisoformat(match.group(1))
-    except ValueError as error:
-        raise RecoveryError("archive path trailer has an invalid date") from error
+    archived_name = archive_path.removeprefix(prefix)
+    date_prefix = re.fullmatch(r"(\d{4}-\d{2}-\d{2})-.+", archived_name)
+    archive_date = date_prefix.group(1) if date_prefix else None
+    if archived_name != expected_archive_name(change, archive_date):
+        raise RecoveryError("archive path trailer is unsafe or mismatched")
     return archive_path
 
 
@@ -99,9 +120,7 @@ def validate_provenance(
         root, "diff", "--name-only", "--diff-filter=ACDMRTUXB", base_sha, archive_sha
     ).stdout.splitlines()
     active_prefix = f"openspec/changes/{change}/"
-    archive_pattern = re.compile(
-        rf"openspec/changes/archive/\d{{4}}-\d{{2}}-\d{{2}}-{re.escape(change)}/"
-    )
+    archive_pattern = re.compile(rf"{re.escape(archive_path)}/")
     names = git(root, "ls-tree", "-r", "--name-only", archive_sha).stdout.splitlines()
     archive_roots = {
         "/".join(path.split("/")[:4])
@@ -175,20 +194,13 @@ def normalize_generated_archive(
     if len(generated_names) != 1:
         raise RecoveryError("missing or ambiguous generated archive directory")
     generated = archive_root / next(iter(generated_names))
+    generated_name = expected_archive_name(change, current_date)
     if (
         not generated.is_dir()
         or generated.is_symlink()
-        or not re.fullmatch(
-            rf"\d{{4}}-\d{{2}}-\d{{2}}-{re.escape(change)}", generated.name
-        )
+        or generated.name != generated_name
     ):
         raise RecoveryError("generated archive directory is unsafe or mismatched")
-    try:
-        generated_date = date.fromisoformat(generated.name[:10]).isoformat()
-    except ValueError as error:
-        raise RecoveryError("generated archive directory has an invalid date") from error
-    if generated_date != current_date:
-        raise RecoveryError("generated archive directory is not current-date")
     if generated != expected:
         if expected.exists() or expected.is_symlink():
             raise RecoveryError("recorded archive path collision")

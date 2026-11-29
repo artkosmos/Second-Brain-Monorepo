@@ -474,6 +474,7 @@ def allowed_transition(state: dict[str, Any], target: str) -> None:
         ("discovery", "planning"), ("planning", "implementation_ready"),
         ("implementation_ready", "implementation"), ("implementation", "verification"),
         ("verification", "implementation"), ("verification", "pr_open"),
+        ("pr_open", "implementation"),
         ("pr_open", "awaiting_archive"), ("awaiting_archive", "archived"),
     }
     if (current, target) not in pairs:
@@ -497,6 +498,12 @@ def allowed_transition(state: dict[str, Any], target: str) -> None:
             raise StateError("state is blocked before pr_open")
     elif (current, target) == ("pr_open", "awaiting_archive"):
         pr = state["pull_request"]
+        if state["active_task"] is not None:
+            raise StateError("active_task must be empty before awaiting_archive")
+        if state["status"] == "blocked":
+            raise StateError("state is blocked before awaiting_archive")
+        if gates["g4"]["status"] != "passed":
+            raise StateError("fresh G4 must pass before awaiting_archive")
         if not pr["merged_sha"] or not pr["checks_green"]:
             raise StateError("merged feature SHA and green checks are required")
     elif (current, target) == ("awaiting_archive", "archived"):
@@ -523,11 +530,14 @@ def command_transition(args: argparse.Namespace, root: Path) -> None:
     path, state = load_state(root, args.change)
     previous_stage = state["stage"]
     allowed_transition(state, args.target_stage)
-    if previous_stage == "verification" and args.target_stage == "implementation":
+    if (
+        previous_stage in ("verification", "pr_open")
+        and args.target_stage == "implementation"
+    ):
         invalidate_gates(
             state,
             ("g3", "g4"),
-            "Invalidated by transition verification -> implementation; "
+            f"Invalidated by transition {previous_stage} -> implementation; "
             "implementation fixes require fresh task and final review evidence.",
         )
     state["stage"] = args.target_stage
@@ -538,6 +548,18 @@ def command_set_gate(args: argparse.Namespace, root: Path) -> None:
     path, state = load_state(root, args.change)
     if args.status == "passed" and not args.evidence.strip():
         raise StateError("passed gate requires non-empty evidence")
+    if args.status == "passed":
+        allowed_stages = {
+            "g1": ("discovery", "planning"),
+            "g2": ("planning",),
+            "g3": ("implementation",),
+            "g4": ("verification",),
+        }
+        if state["stage"] not in allowed_stages[args.gate]:
+            stages = " or ".join(allowed_stages[args.gate])
+            raise StateError(
+                f"{args.gate.upper()} can pass only in {stages} stage"
+            )
     if args.status == "passed" and args.gate == "g3":
         if state["active_task"] is not None or state["status"] == "blocked":
             raise StateError("cannot pass G3 with an active task or blocked state")
@@ -565,6 +587,8 @@ def command_set_task(args: argparse.Namespace, root: Path) -> None:
     path, state = load_state(root, args.change)
     if state["status"] == "blocked":
         raise StateError("cannot set task while state is blocked; unblock first")
+    if state["stage"] not in ("implementation", "verification"):
+        raise StateError("task action requires implementation or verification stage")
     task = args.task
     active_task = state["active_task"]
     if active_task is not None:
