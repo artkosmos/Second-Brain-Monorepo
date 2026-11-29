@@ -1,0 +1,260 @@
+"""Integration pilot for the real local OpenSpec + SDD workflow."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+STATE_SCRIPT = ROOT / "scripts" / "sdd_state.py"
+ARCHIVE_SCRIPT = ROOT / "scripts" / "openspec_archive.py"
+CHANGE = "pilot-docs-tooling"
+FEATURE_SHA = "1" * 40
+ARCHIVE_SHA = "2" * 40
+
+PROPOSAL = """# Proposal
+
+## Why
+The pilot needs an observable, low-risk workflow capability without changing application code.
+
+## What Changes
+- Add a deterministic local documentation checklist for workflow pilots.
+
+## Capabilities
+
+### New Capabilities
+- `tooling-pilot`: Provides a deterministic local documentation checklist for workflow pilots.
+
+### Modified Capabilities
+
+## Impact
+OpenSpec artifacts and local pilot documentation only; no APIs, dependencies, or application code.
+"""
+
+SPEC = """# Spec Delta
+
+## Purpose
+Provide a deterministic local checklist that makes a documentation-only workflow pilot observable and reviewable.
+
+## ADDED Requirements
+
+### Requirement: Local pilot checklist
+The workflow SHALL provide a local documentation checklist for a pilot without requiring application code or hosted-service access.
+
+#### Scenario: Reviewer reads the checklist
+- **GIVEN** a reviewer opens the pilot artifacts in a local repository
+- **WHEN** the reviewer follows the documented checklist
+- **THEN** the reviewer can identify the completed local workflow evidence
+"""
+
+TASKS = """# Tasks
+
+## 1. Pilot evidence
+
+- [ ] 1.1 Create local pilot artifacts and verify strict OpenSpec validation passes
+- [ ] 1.2 Record task review evidence and verify completed checkbox progress increments
+"""
+
+DECISIONS = """# Decision log
+
+- Use a documentation-only capability to keep the pilot low risk and local.
+- Omit design.md because this change has no cross-layer, migration, public-contract, security, or non-obvious trade-off.
+"""
+
+
+class WorkflowPilotTests(unittest.TestCase):
+    """Exercise OpenSpec 2.2 and file-only SDD recovery in an isolated repo."""
+
+    def setUp(self) -> None:
+        executable = shutil.which("openspec")
+        if executable is None:
+            self.skipTest("openspec executable is absent; CI installs OpenSpec 2.2.0")
+        version = subprocess.run(
+            [executable, "--version"], text=True, capture_output=True, check=True
+        ).stdout.strip()
+        self.assertRegex(version, r"^2\.2\.\d+$", f"expected OpenSpec 2.2, got {version!r}")
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.repo = Path(self.temp_dir.name)
+        self.execute(["git", "init", "-q"])
+        (self.repo / ".gitignore").write_text(".sdd/\n", encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def execute(
+        self, command: list[str], *, success: bool = True
+    ) -> subprocess.CompletedProcess[str]:
+        result = subprocess.run(command, cwd=self.repo, text=True, capture_output=True)
+        if success:
+            self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        else:
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+        return result
+
+    def state(self, change: str) -> dict[str, object]:
+        result = self.execute([sys.executable, str(STATE_SCRIPT), "show", change])
+        return json.loads(result.stdout)
+
+    def state_command(self, *arguments: str, success: bool = True) -> subprocess.CompletedProcess[str]:
+        return self.execute([sys.executable, str(STATE_SCRIPT), *arguments], success=success)
+
+    def write_review(self, change: str, task: str, content: str) -> Path:
+        review = self.repo / ".sdd" / change / "superpowers" / "tasks" / task / "review.md"
+        review.parent.mkdir(parents=True, exist_ok=True)
+        review.write_text(content, encoding="utf-8")
+        return review
+
+    def task_counts(self) -> tuple[int, int]:
+        payload = json.loads(self.execute(["openspec", "list", "--json"]).stdout)
+        change = next(item for item in payload["changes"] if item["name"] == CHANGE)
+        return change["completedTasks"], change["totalTasks"]
+
+    def replace_checkbox(self, task_number: str) -> None:
+        tasks = self.repo / "openspec" / "changes" / CHANGE / "tasks.md"
+        text = tasks.read_text(encoding="utf-8")
+        original = f"- [ ] {task_number}"
+        self.assertIn(original, text)
+        tasks.write_text(text.replace(original, f"- [x] {task_number}", 1), encoding="utf-8")
+
+    def initialize_change(self) -> None:
+        self.execute(["openspec", "init", "--tools", "none", "--no-animation"])
+        self.execute(["openspec", "new", "change", CHANGE])
+        change_dir = self.repo / "openspec" / "changes" / CHANGE
+        (change_dir / "proposal.md").write_text(PROPOSAL, encoding="utf-8")
+        spec_path = change_dir / "specs" / "tooling-pilot" / "spec.md"
+        spec_path.parent.mkdir(parents=True)
+        spec_path.write_text(SPEC, encoding="utf-8")
+        (change_dir / "tasks.md").write_text(TASKS, encoding="utf-8")
+        (change_dir / "decision-log.md").write_text(DECISIONS, encoding="utf-8")
+        self.assertFalse((change_dir / "design.md").exists())
+        self.assertIn("Omit design.md", (change_dir / "decision-log.md").read_text())
+        self.execute(["openspec", "validate", CHANGE, "--strict"])
+
+    def prepare_implementation(self, change: str) -> None:
+        self.state_command("init", change)
+        self.state_command("set-gate", change, "g1", "passed", "--evidence", "strict spec validation passed")
+        self.state_command("set-gate", change, "g2", "passed", "--evidence", "human plan approval recorded")
+        self.state_command("transition", change, "planning")
+        self.state_command("transition", change, "implementation_ready")
+        self.state_command("transition", change, "implementation")
+
+    def test_real_openspec_and_file_only_sdd_lifecycle(self) -> None:
+        self.initialize_change()
+        self.prepare_implementation(CHANGE)
+
+        first_task = "1.1-pilot-artifacts"
+        self.state_command("set-task", CHANGE, first_task)
+        failed_review = self.write_review(CHANGE, first_task, "Review outcome: FAILED\n")
+        self.state_command(
+            "retry", CHANGE, "--task", first_task, "--evidence-file", str(failed_review)
+        )
+        passed_review = self.write_review(
+            CHANGE, first_task, "Spec compliance: PASS\nTask quality: APPROVED\n"
+        )
+        self.replace_checkbox("1.1 Create local pilot artifacts and verify strict OpenSpec validation passes")
+        self.assertEqual(self.task_counts(), (1, 2))
+        self.state_command(
+            "complete-task", CHANGE, "--task", first_task, "--evidence-file", str(passed_review)
+        )
+
+        second_task = "1.2-review-evidence"
+        self.state_command("set-task", CHANGE, second_task)
+        self.state_command(
+            "prepare-handoff",
+            CHANGE,
+            "--summary",
+            "Completed task 1.1 after one recorded failed review and a clean review.",
+            "--next-action",
+            "Resume task 1.2 without repeating completed task 1.1.",
+        )
+
+        # A fresh process models a new development session recovering only from files.
+        recovered = json.loads(
+            self.execute([sys.executable, str(STATE_SCRIPT), "show", CHANGE]).stdout
+        )
+        handoffs = sorted((self.repo / ".sdd" / CHANGE / "handoffs").glob("*.md"))
+        self.assertEqual(recovered["active_task"], second_task)
+        self.assertEqual(self.task_counts(), (1, 2))
+        self.assertIn("- [x] 1.1", (self.repo / "openspec" / "changes" / CHANGE / "tasks.md").read_text())
+        self.assertIn("without repeating completed task 1.1", handoffs[-1].read_text())
+
+        passed_review = self.write_review(
+            CHANGE, second_task, "Spec compliance: PASS\nTask quality: APPROVED\n"
+        )
+        self.replace_checkbox("1.2 Record task review evidence and verify completed checkbox progress increments")
+        self.assertEqual(self.task_counts(), (2, 2))
+        self.state_command(
+            "complete-task", CHANGE, "--task", second_task, "--evidence-file", str(passed_review)
+        )
+        self.state_command("set-gate", CHANGE, "g3", "passed", "--evidence", "two tasks reviewed cleanly")
+        self.state_command("transition", CHANGE, "verification")
+
+        retry_change = "retry-exhaustion"
+        self.prepare_implementation(retry_change)
+        retry_task = "review-retry-task"
+        self.state_command("set-task", retry_change, retry_task)
+        rejected = self.write_review(retry_change, retry_task, "Review outcome: CHANGES REQUIRED\n")
+        self.state_command(
+            "retry", retry_change, "--task", retry_task, "--evidence-file", str(rejected)
+        )
+        self.state_command(
+            "retry", retry_change, "--task", retry_task, "--evidence-file", str(rejected),
+            success=False,
+        )
+        blocked = self.state(retry_change)
+        self.assertEqual(blocked["status"], "blocked")
+        self.assertEqual(blocked["retry"]["attempts"], 2)
+        self.state_command("set-task", retry_change, "another-task", success=False)
+        self.state_command("transition", retry_change, "verification", success=False)
+        self.state_command("transition", retry_change, "pr_open", success=False)
+        self.state_command(
+            "prepare-handoff",
+            retry_change,
+            "--summary",
+            "Retry limit reached; escalation required.",
+            "--next-action",
+            "Human owner decides how to resume the active task.",
+        )
+        self.state_command(
+            "unblock", retry_change, "--next-action", "Resume the existing task after human decision."
+        )
+        unblocked = self.state(retry_change)
+        self.assertEqual(unblocked["active_task"], retry_task)
+        self.assertEqual(unblocked["retry"]["attempts"], 2)
+
+        self.state_command("set-gate", CHANGE, "g4", "passed", "--evidence", "pilot verification green")
+        self.state_command("transition", CHANGE, "pr_open")
+        self.state_command(
+            "set-pr", CHANGE, "--url", "https://example.test/pr/101", "--head-sha", FEATURE_SHA,
+            "--merged-sha", FEATURE_SHA, "--checks-green",
+        )
+        self.state_command("transition", CHANGE, "awaiting_archive")
+        self.execute([sys.executable, str(ARCHIVE_SCRIPT), "archive", CHANGE])
+        self.assertTrue((self.repo / "openspec" / "specs" / "tooling-pilot" / "spec.md").is_file())
+        archive_dirs = list((self.repo / "openspec" / "changes" / "archive").glob(f"*-{CHANGE}"))
+        self.assertEqual(len(archive_dirs), 1)
+        self.execute(["openspec", "validate", "--all", "--strict"])
+        self.state_command(
+            "set-archive", CHANGE, "--pr-url", "https://example.test/pr/102",
+            "--head-sha", ARCHIVE_SHA, "--merged-sha", ARCHIVE_SHA, "--status", "merged",
+        )
+        self.state_command("transition", CHANGE, "archived")
+        self.state_command(
+            "cleanup", CHANGE, "--confirm-feature-sha", FEATURE_SHA,
+            "--confirm-archive-sha", ARCHIVE_SHA,
+        )
+        self.assertFalse((self.repo / ".sdd" / CHANGE).exists())
+        self.state_command(
+            "cleanup", CHANGE, "--confirm-feature-sha", FEATURE_SHA,
+            "--confirm-archive-sha", ARCHIVE_SHA,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
