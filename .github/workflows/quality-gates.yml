@@ -1,0 +1,48 @@
+name: Quality gates
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  openspec-sds:
+    name: OpenSpec / SDS
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install -g @fission-ai/openspec@2.2.0
+      - run: openspec validate --all --strict
+      - run: python3 -m unittest discover -s tests/sdd -v
+      - run: python3 -m py_compile scripts/sdd_state.py scripts/openspec_archive.py
+
+  backend-static:
+    name: Backend static
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --project backend --locked
+      - run: uv run --project backend ruff check backend
+      - run: uv run --project backend mypy
+
+  frontend-static:
+    name: Frontend static
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: corepack enable && corepack prepare pnpm@12.4.1 --activate
+      - run: pnpm install --frozen-lockfile
+        working-directory: frontend
+      - run: pnpm lint
+        working-directory: frontend

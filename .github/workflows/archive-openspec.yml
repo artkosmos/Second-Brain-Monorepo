@@ -1,0 +1,123 @@
+name: Archive OpenSpec change
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: openspec-archive-${{ github.event.pull_request.merge_commit_sha }}
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_URL: ${{ github.event.pull_request.html_url }}
+      FEATURE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+      PR_BODY: ${{ github.event.pull_request.body }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Archive one complete OpenSpec change
+        id: archive
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          LOG="$RUNNER_TEMP/openspec-archive.log"
+          exec > >(tee -a "$LOG") 2>&1
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+          printf 'log=%s\n' "$LOG" >> "$GITHUB_OUTPUT"
+
+          [[ "$FEATURE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$FEATURE_SHA" HEAD
+
+          CHANGE="$(python3 scripts/openspec_archive.py extract-change \
+            --body-file "$RUNNER_TEMP/pr-body.md")"
+          if [[ "$CHANGE" == "none" ]]; then
+            echo "Feature PR declares no OpenSpec change; nothing to archive."
+            exit 0
+          fi
+
+          checks="$(gh pr checks "$PR_NUMBER" --json name,bucket)"
+          jq -e '
+            . as $checks
+            | ($checks | length > 0 and all(.[]; .bucket == "pass"))
+            and all(
+              ["OpenSpec / SDS", "Backend static", "Frontend static"][];
+              . as $required
+              | any($checks[]; .name == $required and .bucket == "pass")
+            )
+          ' <<<"$checks" >/dev/null
+
+          SHORT_SHA="${FEATURE_SHA:0:12}"
+          BRANCH="openspec/archive-${CHANGE}-${SHORT_SHA}"
+          printf 'change=%s\nbranch=%s\n' "$CHANGE" "$BRANCH" >> "$GITHUB_OUTPUT"
+
+          existing="$(gh pr list --head "$BRANCH" --state all \
+            --json url,state,mergedAt)"
+          existing_url="$(jq -r \
+            '[.[] | select(.state == "OPEN" or .mergedAt != null)][0].url // empty' \
+            <<<"$existing")"
+          if [[ -n "$existing_url" ]]; then
+            echo "Archive PR already exists: $existing_url"
+            printf 'archive_pr=%s\n' "$existing_url" >> "$GITHUB_OUTPUT"
+            gh workflow run quality-gates.yml --ref "$BRANCH"
+            exit 0
+          fi
+          if [[ "$(jq 'length' <<<"$existing")" -ne 0 ]]; then
+            echo "refusing to reuse branch with a closed, unmerged archive PR" >&2
+            exit 1
+          fi
+
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            echo "Archive branch exists without a PR; creating the recoverable PR."
+          else
+            git switch --create "$BRANCH" HEAD
+            python3 scripts/openspec_archive.py archive "$CHANGE"
+            git add openspec
+            git diff --cached --quiet && {
+              echo "archive command produced no staged OpenSpec changes" >&2
+              exit 1
+            }
+            git commit -m "chore(openspec): archive ${CHANGE} (${SHORT_SHA})"
+            git push origin "$BRANCH"
+          fi
+
+          BODY="$RUNNER_TEMP/archive-pr.md"
+          printf 'Archives `%s` for feature PR %s at merge SHA `%s`.\n\n' \
+            "$CHANGE" "$PR_URL" "$FEATURE_SHA" > "$BODY"
+          printf 'Generated deterministically by the OpenSpec CLI.\n\nOpenSpec-Change: none\n' \
+            >> "$BODY"
+          archive_pr="$(gh pr create --base main --head "$BRANCH" \
+            --title "chore(openspec): archive ${CHANGE}" --body-file "$BODY")"
+          printf 'archive_pr=%s\n' "$archive_pr" >> "$GITHUB_OUTPUT"
+          gh pr edit "$archive_pr" --add-label openspec-archive || true
+          gh workflow run quality-gates.yml --ref "$BRANCH"
+
+      - name: Comment archive failure on feature PR
+        if: failure()
+        shell: bash
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh pr comment "$PR_NUMBER" --body \
+            "OpenSpec archive automation failed. See workflow run: $RUN_URL"
+
+      - name: Upload archive diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openspec-archive-${{ github.run_id }}
+          path: ${{ steps.archive.outputs.log }}
+          if-no-files-found: warn
