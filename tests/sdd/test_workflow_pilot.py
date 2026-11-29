@@ -128,12 +128,15 @@ handoff_text = handoff.read_text(encoding="utf-8")
 checked = re.findall(r"^- \\[x\\] (\\d+\\.\\d+)", tasks, flags=re.MULTILINE | re.IGNORECASE)
 pending = re.findall(r"^- \\[ \\] (\\d+\\.\\d+)", tasks, flags=re.MULTILINE)
 handoff_active = re.search(r"## Active task\\n(.+)", handoff_text).group(1)
+handoff_next_action = re.search(r"## Continuation point\\n(.+)", handoff_text).group(1)
 print(json.dumps({
     "precedence": ["openspec_tasks", "workflow_state", "latest_handoff"],
     "completed_task_numbers": checked,
     "pending_task_numbers": pending,
     "active_task": state["active_task"],
-    "next_action": state["next_action"],
+    "state_next_action": state["next_action"],
+    "handoff_next_action": handoff_next_action,
+    "selected_next_action": state["next_action"],
     "resume_task": state["active_task"],
     "resume_source": "workflow_state.active_task",
     "handoff_active_task": handoff_active,
@@ -208,6 +211,10 @@ print(json.dumps({
             "--next-action",
             "Resume task 1.2 without repeating completed task 1.1.",
         )
+        state_path = self.repo / ".sdd" / CHANGE / "workflow-state.yaml"
+        stale_handoff_state = json.loads(state_path.read_text(encoding="utf-8"))
+        stale_handoff_state["next_action"] = "Use updated state continuation after handoff."
+        state_path.write_text(json.dumps(stale_handoff_state), encoding="utf-8")
 
         # The child receives only the repo and change names and reads every recovery file itself.
         recovered = self.recover_in_fresh_process(CHANGE)
@@ -222,7 +229,14 @@ print(json.dumps({
         self.assertEqual(recovered["resume_task"], second_task)
         self.assertEqual(recovered["resume_source"], "workflow_state.active_task")
         self.assertEqual(
-            recovered["next_action"], "Resume task 1.2 without repeating completed task 1.1."
+            recovered["handoff_next_action"],
+            "Resume task 1.2 without repeating completed task 1.1.",
+        )
+        self.assertEqual(
+            recovered["state_next_action"], "Use updated state continuation after handoff."
+        )
+        self.assertEqual(
+            recovered["selected_next_action"], "Use updated state continuation after handoff."
         )
         self.assertEqual(recovered["handoff_active_task"], second_task)
 
@@ -269,14 +283,15 @@ print(json.dumps({
         blocked = self.state(retry_change)
         self.assertEqual(blocked["status"], "blocked")
         self.assertEqual(blocked["retry"]["attempts"], 2)
+        self.assertIn(
+            "review retry limit exhausted; human escalation required", blocked["blockers"]
+        )
         self.assertIn("retry limit exhausted", second_retry.stderr)
         self.assertTrue(first_rejected.is_file())
         self.assertTrue(second_rejected.is_file())
         self.assertNotEqual(first_rejected, second_rejected)
         task_switch = self.state_command("set-task", retry_change, "another-task", success=False)
         self.assertIn("cannot set task while state is blocked", task_switch.stderr)
-        pr_transition = self.state_command("transition", retry_change, "pr_open", success=False)
-        self.assertIn("state must not be blocked", pr_transition.stderr)
         self.state_command(
             "prepare-handoff",
             retry_change,
@@ -291,6 +306,19 @@ print(json.dumps({
         unblocked = self.state(retry_change)
         self.assertEqual(unblocked["active_task"], retry_task)
         self.assertEqual(unblocked["retry"]["attempts"], 2)
+        passing_resolution = self.write_review(
+            retry_change, retry_task, "Spec compliance: PASS\nTask quality: APPROVED\n", "resolution.md"
+        )
+        self.state_command(
+            "complete-task", retry_change, "--task", retry_task,
+            "--evidence-file", str(passing_resolution),
+        )
+        resolved = self.state(retry_change)
+        self.assertIsNone(resolved["active_task"])
+        self.assertEqual(resolved["retry"]["attempts"], 0)
+        self.state_command("block", retry_change, "manual verification hold")
+        blocked_only = self.state_command("transition", retry_change, "pr_open", success=False)
+        self.assertIn("state is blocked before pr_open", blocked_only.stderr)
 
         self.state_command("set-gate", CHANGE, "g4", "passed", "--evidence", "pilot verification green")
         self.state_command("transition", CHANGE, "pr_open")
@@ -313,6 +341,8 @@ print(json.dumps({
             "cleanup", CHANGE, "--confirm-feature-sha", FEATURE_SHA,
             "--confirm-archive-sha", ARCHIVE_SHA,
         )
+        self.assertFalse((self.repo / ".sdd" / CHANGE).exists())
+        self.assertFalse((self.repo / ".sdd" / f"{CHANGE}.cleanup-tombstone").exists())
         self.assertFalse((self.repo / ".sdd" / CHANGE).exists())
         self.assertFalse((self.repo / ".sdd" / f"{CHANGE}.cleanup-tombstone").exists())
         self.assertFalse((self.repo / ".sdd" / CHANGE).exists())

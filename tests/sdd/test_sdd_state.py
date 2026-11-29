@@ -303,6 +303,28 @@ class SddStateTests(unittest.TestCase):
             "set-gate", "demo", "g4", "passed", "--evidence", "reviewed", success=False
         )
 
+    def test_pr_transition_reports_each_failed_precondition(self) -> None:
+        self.initialize_to_implementation()
+        self.command("set-gate", "demo", "g3", "passed", "--evidence", "reviewed")
+        self.command("transition", "demo", "verification")
+        missing_g4 = self.command("transition", "demo", "pr_open", success=False)
+        self.assertIn("G4 must pass before pr_open", missing_g4.stderr)
+
+        self.command("set-gate", "demo", "g4", "passed", "--evidence", "reviewed")
+        self.command("set-task", "demo", "verification-finding")
+        active_task = self.command("transition", "demo", "pr_open", success=False)
+        self.assertIn("active_task must be empty before pr_open", active_task.stderr)
+
+        review = self.review_file(
+            "verification-finding", "Spec compliance: PASS\nTask quality: APPROVED\n"
+        )
+        self.command(
+            "complete-task", "demo", "--task", "verification-finding", "--evidence-file", str(review)
+        )
+        self.command("block", "demo", "manual verification hold")
+        blocked = self.command("transition", "demo", "pr_open", success=False)
+        self.assertIn("state is blocked before pr_open", blocked.stderr)
+
     def test_loads_legacy_retry_state(self) -> None:
         self.command("init", "demo")
         state = self.state()

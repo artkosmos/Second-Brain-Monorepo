@@ -29,18 +29,22 @@ temporary repository path and change ID; the child itself reads the versioned
 OpenSpec `tasks.md`, workflow-state JSON/YAML, and latest handoff file, then
 emits structured recovery facts. After task one completes and task two is
 active, the test asserts the child's `openspec_tasks > workflow_state > latest_handoff`
-precedence, sees `1.1` checked and `1.2` pending, selects task two from state,
-and retains state as the source of the next action. It therefore proves task
-one is not selected or resumed.
+precedence, sees `1.1` checked and `1.2` pending, and selects task two from
+state. The test then deliberately makes the handoff's continuation point stale
+by updating state to a different next action. The child reports both values
+and chooses the state value, proving that task one is not selected or resumed
+and that state wins over the handoff for continuation.
 
 ## Safety and lifecycle evidence
 
 A separate local state reaches verification with G4 passed, then records two
 distinct failed-review evidence files for a verification finding. Retry
-exhaustion blocks the state; task switching and the otherwise eligible
-verification-to-PR transition are rejected with blocked-state reasons; a
-handoff remains available; and human `unblock` preserves the active task and
-both retry attempts.
+exhaustion blocks the state, records its retry-exhaustion blocker, and rejects
+task switching. A handoff remains available. Human `unblock` preserves the
+active task and retry history; a passing review then completes that same task
+and resets retries. The test applies a new manual block while G4 remains
+passed and no task is active, and asserts that verification-to-PR is denied by
+the distinct blocked-only transition message.
 
 For the main pilot, G3 and G4 pass before deterministic, fake PR metadata is
 recorded. The test invokes the real `scripts/openspec_archive.py archive`

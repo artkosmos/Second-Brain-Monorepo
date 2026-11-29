@@ -257,12 +257,12 @@ def allowed_transition(state: dict[str, Any], target: str) -> None:
         if gates["g3"]["status"] != "passed" or state["active_task"] is not None:
             raise StateError("G3 must pass and active_task must be empty")
     elif (current, target) == ("verification", "pr_open"):
-        if (
-            gates["g4"]["status"] != "passed"
-            or state["status"] == "blocked"
-            or state["active_task"] is not None
-        ):
-            raise StateError("G4 must pass with no active task and state must not be blocked")
+        if gates["g4"]["status"] != "passed":
+            raise StateError("G4 must pass before pr_open")
+        if state["active_task"] is not None:
+            raise StateError("active_task must be empty before pr_open")
+        if state["status"] == "blocked":
+            raise StateError("state is blocked before pr_open")
     elif (current, target) == ("pr_open", "awaiting_archive"):
         pr = state["pull_request"]
         if not pr["merged_sha"] or not pr["checks_green"]:
