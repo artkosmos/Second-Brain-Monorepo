@@ -28,12 +28,13 @@ Python subprocess and file-only recovery. The parent passes it only the
 temporary repository path and change ID; the child itself reads the versioned
 OpenSpec `tasks.md`, workflow-state JSON/YAML, and latest handoff file, then
 emits structured recovery facts. After task one completes and task two is
-active, the test asserts the child's `openspec_tasks > workflow_state > latest_handoff`
-precedence, sees `1.1` checked and `1.2` pending, and selects task two from
-state. The test then deliberately makes the handoff's continuation point stale
-by updating state to a different next action. The child reports both values
-and chooses the state value, proving that task one is not selected or resumed
-and that state wins over the handoff for continuation.
+active, the test deliberately makes the handoff stale: it names completed task
+one as active, while workflow state keeps task two active, and its continuation
+point differs from a newer state next action. The child parses both task
+records and both next-action values, reports that the stale handoff task was
+ignored, selects state task two, and selects the newer state next action.
+Checked `1.1` and pending `1.2` facts demonstrate why task one is not
+reselected or resumed.
 
 ## Safety and lifecycle evidence
 
@@ -52,7 +53,8 @@ command, verifies the canonical specification and dated archive directory,
 and reruns `openspec validate --all --strict`. It records deterministic fake
 archive metadata, transitions to archived, then runs guarded cleanup with the
 exact feature and archive SHAs. A second cleanup invocation proves idempotency
-and leaves both the change state and cleanup tombstone absent.
+and, immediately after that subprocess returns, asserts that both the change
+state and cleanup tombstone are absent.
 
 ## Observed checks
 

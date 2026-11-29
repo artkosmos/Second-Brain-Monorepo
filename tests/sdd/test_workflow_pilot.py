@@ -129,17 +129,18 @@ checked = re.findall(r"^- \\[x\\] (\\d+\\.\\d+)", tasks, flags=re.MULTILINE | re
 pending = re.findall(r"^- \\[ \\] (\\d+\\.\\d+)", tasks, flags=re.MULTILINE)
 handoff_active = re.search(r"## Active task\\n(.+)", handoff_text).group(1)
 handoff_next_action = re.search(r"## Continuation point\\n(.+)", handoff_text).group(1)
+handoff_task_number = handoff_active.split("-", 1)[0]
 print(json.dumps({
-    "precedence": ["openspec_tasks", "workflow_state", "latest_handoff"],
     "completed_task_numbers": checked,
     "pending_task_numbers": pending,
-    "active_task": state["active_task"],
+    "state_active_task": state["active_task"],
+    "handoff_active_task": handoff_active,
+    "selected_active_task": state["active_task"],
+    "stale_handoff_task_ignored": handoff_active != state["active_task"],
+    "handoff_task_is_completed": handoff_task_number in checked,
     "state_next_action": state["next_action"],
     "handoff_next_action": handoff_next_action,
     "selected_next_action": state["next_action"],
-    "resume_task": state["active_task"],
-    "resume_source": "workflow_state.active_task",
-    "handoff_active_task": handoff_active,
     "handoff_path": handoff.name,
 }))
 """
@@ -215,19 +216,23 @@ print(json.dumps({
         stale_handoff_state = json.loads(state_path.read_text(encoding="utf-8"))
         stale_handoff_state["next_action"] = "Use updated state continuation after handoff."
         state_path.write_text(json.dumps(stale_handoff_state), encoding="utf-8")
+        handoff_path = max((self.repo / ".sdd" / CHANGE / "handoffs").glob("*.md"))
+        stale_handoff = handoff_path.read_text(encoding="utf-8").replace(
+            f"## Active task\n{second_task}",
+            f"## Active task\n{first_task}",
+        )
+        handoff_path.write_text(stale_handoff, encoding="utf-8")
 
         # The child receives only the repo and change names and reads every recovery file itself.
         recovered = self.recover_in_fresh_process(CHANGE)
-        self.assertEqual(recovered["active_task"], second_task)
-        self.assertEqual(
-            recovered["precedence"],
-            ["openspec_tasks", "workflow_state", "latest_handoff"],
-        )
+        self.assertEqual(recovered["state_active_task"], second_task)
+        self.assertEqual(recovered["handoff_active_task"], first_task)
+        self.assertEqual(recovered["selected_active_task"], second_task)
+        self.assertTrue(recovered["stale_handoff_task_ignored"])
         self.assertEqual(recovered["completed_task_numbers"], ["1.1"])
         self.assertEqual(recovered["pending_task_numbers"], ["1.2"])
-        self.assertNotEqual(recovered["resume_task"], first_task)
-        self.assertEqual(recovered["resume_task"], second_task)
-        self.assertEqual(recovered["resume_source"], "workflow_state.active_task")
+        self.assertTrue(recovered["handoff_task_is_completed"])
+        self.assertNotEqual(recovered["selected_active_task"], first_task)
         self.assertEqual(
             recovered["handoff_next_action"],
             "Resume task 1.2 without repeating completed task 1.1.",
@@ -238,7 +243,6 @@ print(json.dumps({
         self.assertEqual(
             recovered["selected_next_action"], "Use updated state continuation after handoff."
         )
-        self.assertEqual(recovered["handoff_active_task"], second_task)
 
         passed_review = self.write_review(
             CHANGE, second_task, "Spec compliance: PASS\nTask quality: APPROVED\n"
@@ -341,15 +345,13 @@ print(json.dumps({
             "cleanup", CHANGE, "--confirm-feature-sha", FEATURE_SHA,
             "--confirm-archive-sha", ARCHIVE_SHA,
         )
-        self.assertFalse((self.repo / ".sdd" / CHANGE).exists())
-        self.assertFalse((self.repo / ".sdd" / f"{CHANGE}.cleanup-tombstone").exists())
-        self.assertFalse((self.repo / ".sdd" / CHANGE).exists())
-        self.assertFalse((self.repo / ".sdd" / f"{CHANGE}.cleanup-tombstone").exists())
-        self.assertFalse((self.repo / ".sdd" / CHANGE).exists())
-        self.state_command(
+        second_cleanup = self.state_command(
             "cleanup", CHANGE, "--confirm-feature-sha", FEATURE_SHA,
             "--confirm-archive-sha", ARCHIVE_SHA,
         )
+        self.assertEqual(second_cleanup.returncode, 0)
+        self.assertFalse((self.repo / ".sdd" / CHANGE).exists())
+        self.assertFalse((self.repo / ".sdd" / f"{CHANGE}.cleanup-tombstone").exists())
 
 
 if __name__ == "__main__":
