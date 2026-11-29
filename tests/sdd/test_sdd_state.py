@@ -482,6 +482,61 @@ class SddStateTests(unittest.TestCase):
             "set-gate", "demo", "g4", "passed", "--evidence", "reviewed", success=False
         )
 
+    def test_verification_task_invalidates_g4_until_fresh_final_review(self) -> None:
+        self.initialize_to_implementation()
+        self.pass_g3()
+        self.command("transition", "demo", "verification")
+        self.pass_g4()
+        passed_at = self.state()["gates"]["g4"]["updated_at"]
+
+        self.command("set-task", "demo", "verification-finding")
+        invalidated = self.state()["gates"]["g4"]
+        self.assertEqual(invalidated["status"], "pending")
+        self.assertIsNone(invalidated["evidence_file"])
+        self.assertIn("verification task", invalidated["evidence"])
+        self.assertIn("verification-finding", invalidated["evidence"])
+        self.assertNotEqual(invalidated["updated_at"], passed_at)
+        self.command("transition", "demo", "pr_open", success=False)
+
+        review = self.review_file(
+            "verification-finding", "Spec compliance: PASS\nTask quality: APPROVED\n"
+        )
+        self.command(
+            "complete-task", "demo", "--task", "verification-finding",
+            "--evidence-file", str(review),
+        )
+        self.command("transition", "demo", "pr_open", success=False)
+        self.pass_g4("fresh review after finding")
+        self.command("transition", "demo", "pr_open")
+
+    def test_verification_to_implementation_invalidates_g3_and_g4(self) -> None:
+        self.initialize_to_implementation()
+        self.pass_g3()
+        self.command("transition", "demo", "verification")
+        self.pass_g4()
+
+        self.command("transition", "demo", "implementation")
+
+        for gate_name in ("g3", "g4"):
+            gate = self.state()["gates"][gate_name]
+            self.assertEqual(gate["status"], "pending")
+            self.assertIsNone(gate["evidence_file"])
+            self.assertIn("verification -> implementation", gate["evidence"])
+
+    def test_implementation_task_invalidates_g3_and_g4(self) -> None:
+        self.initialize_to_implementation()
+        self.pass_g3()
+        self.pass_g4()
+
+        self.command("set-task", "demo", "implementation-fix")
+
+        for gate_name in ("g3", "g4"):
+            gate = self.state()["gates"][gate_name]
+            self.assertEqual(gate["status"], "pending")
+            self.assertIsNone(gate["evidence_file"])
+            self.assertIn("implementation task", gate["evidence"])
+            self.assertIn("implementation-fix", gate["evidence"])
+
     def test_pr_transition_reports_each_failed_precondition(self) -> None:
         self.initialize_to_implementation()
         self.pass_g3("reviewed")
@@ -491,6 +546,9 @@ class SddStateTests(unittest.TestCase):
 
         self.pass_g4("reviewed")
         self.command("set-task", "demo", "verification-finding")
+        state = self.state()
+        state["gates"]["g4"]["status"] = "passed"
+        self.state_path().write_text(json.dumps(state), encoding="utf-8")
         active_task = self.command("transition", "demo", "pr_open", success=False)
         self.assertIn("active_task must be empty before pr_open", active_task.stderr)
 

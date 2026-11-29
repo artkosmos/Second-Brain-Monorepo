@@ -46,7 +46,8 @@ class ArchiveRecoveryTests(unittest.TestCase):
             "chore(openspec): archive demo\n\n"
             "OpenSpec-Change: demo\n"
             f"Feature-Merge-SHA: {self.feature}\n"
-            f"Archive-Base-SHA: {self.base}",
+            f"Archive-Base-SHA: {self.base}\n"
+            "OpenSpec-Archive-Path: openspec/changes/archive/2026-11-29-demo",
         )
         self.archive = self.git("rev-parse", "HEAD").stdout.strip()
 
@@ -69,13 +70,37 @@ class ArchiveRecoveryTests(unittest.TestCase):
     def test_accepts_one_deterministic_archive_commit(self) -> None:
         self.validate()
 
-    def test_rejects_tampered_trailers_and_tree(self) -> None:
+    def test_rejects_invalid_or_missing_archive_path_trailer(self) -> None:
+        for archive_path in (
+            None,
+            "openspec/changes/archive/not-a-date-demo",
+            "openspec/changes/archive/2026-11-29-other",
+            "openspec/changes/archive/2026-11-30-demo",
+            "../2026-11-29-demo",
+        ):
+            with self.subTest(archive_path=archive_path):
+                message = (
+                    "chore(openspec): archive demo\n\n"
+                    "OpenSpec-Change: demo\n"
+                    f"Feature-Merge-SHA: {self.feature}\n"
+                    f"Archive-Base-SHA: {self.base}"
+                )
+                if archive_path is not None:
+                    message += f"\nOpenSpec-Archive-Path: {archive_path}"
+                self.git("commit", "--amend", "-qm", message)
+                tampered = self.git("rev-parse", "HEAD").stdout.strip()
+                with self.assertRaisesRegex(RECOVERY.RecoveryError, "archive path|trailers"):
+                    RECOVERY.validate_provenance(
+                        self.repo, "demo", self.feature, self.base, tampered, "main"
+                    )
+
         self.git(
             "commit", "--amend", "-qm",
             "chore(openspec): archive demo\n\n"
             "OpenSpec-Change: other\n"
             f"Feature-Merge-SHA: {self.feature}\n"
-            f"Archive-Base-SHA: {self.base}",
+            f"Archive-Base-SHA: {self.base}\n"
+            "OpenSpec-Archive-Path: openspec/changes/archive/2026-11-29-demo",
         )
         tampered = self.git("rev-parse", "HEAD").stdout.strip()
         with self.assertRaisesRegex(RECOVERY.RecoveryError, "trailers"):
@@ -97,17 +122,19 @@ class ArchiveRecoveryTests(unittest.TestCase):
                 self.repo, "demo", self.feature, self.base, tampered, "main"
             )
 
-    def test_reproduces_tree_and_cleans_worktree_after_failure(self) -> None:
+    def test_reproduces_tree_across_calendar_days_and_cleans_after_failure(self) -> None:
         def reproduce(worktree: Path, change: str) -> None:
             source = worktree / "openspec" / "changes" / change
             destination = (
-                worktree / "openspec" / "changes" / "archive" / "2026-11-29-demo"
+                worktree / "openspec" / "changes" / "archive" / "2026-11-30-demo"
             )
             destination.parent.mkdir(parents=True)
             shutil.move(str(source), str(destination))
 
         RECOVERY.require_reproduced_tree(
-            self.repo, "demo", self.base, self.archive, reproduce
+            self.repo, "demo", self.base, self.archive,
+            "openspec/changes/archive/2026-11-29-demo", reproduce, lambda _path: None,
+            current_date="2026-11-30",
         )
         before = self.git("worktree", "list", "--porcelain").stdout
 
@@ -116,10 +143,56 @@ class ArchiveRecoveryTests(unittest.TestCase):
 
         with self.assertRaisesRegex(RECOVERY.RecoveryError, "injected"):
             RECOVERY.require_reproduced_tree(
-                self.repo, "demo", self.base, self.archive, fail
+                self.repo, "demo", self.base, self.archive,
+                "openspec/changes/archive/2026-11-29-demo", fail, lambda _path: None,
             )
         after = self.git("worktree", "list", "--porcelain").stdout
         self.assertEqual(after, before)
+
+    def test_reproduction_rejects_expected_archive_path_collision(self) -> None:
+        def collide(worktree: Path, change: str) -> None:
+            archive_root = worktree / "openspec" / "changes" / "archive"
+            expected = archive_root / "2026-11-29-demo"
+            generated = archive_root / "2026-11-30-demo"
+            expected.mkdir(parents=True)
+            source = worktree / "openspec" / "changes" / change
+            shutil.move(str(source), str(generated))
+
+        with self.assertRaisesRegex(RECOVERY.RecoveryError, "collision"):
+            RECOVERY.require_reproduced_tree(
+                self.repo, "demo", self.base, self.archive,
+                "openspec/changes/archive/2026-11-29-demo", collide, lambda _path: None,
+            )
+
+    def test_reproduction_rejects_missing_ambiguous_or_mismatched_directory(self) -> None:
+        def missing(_worktree: Path, _change: str) -> None:
+            return
+
+        def ambiguous(worktree: Path, change: str) -> None:
+            archive_root = worktree / "openspec" / "changes" / "archive"
+            archive_root.mkdir(parents=True)
+            (archive_root / "2026-11-30-demo").mkdir()
+            (archive_root / "2026-12-01-demo").mkdir()
+            shutil.rmtree(worktree / "openspec" / "changes" / change)
+
+        def mismatched(worktree: Path, change: str) -> None:
+            archive_root = worktree / "openspec" / "changes" / "archive"
+            archive_root.mkdir(parents=True)
+            shutil.move(
+                str(worktree / "openspec" / "changes" / change),
+                str(archive_root / "2026-11-30-other"),
+            )
+
+        for runner in (missing, ambiguous, mismatched):
+            with self.subTest(runner=runner.__name__):
+                with self.assertRaisesRegex(
+                    RECOVERY.RecoveryError, "generated archive directory"
+                ):
+                    RECOVERY.require_reproduced_tree(
+                        self.repo, "demo", self.base, self.archive,
+                        "openspec/changes/archive/2026-11-29-demo", runner,
+                        lambda _path: None,
+                    )
 
 
 if __name__ == "__main__":

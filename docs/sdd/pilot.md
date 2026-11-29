@@ -41,14 +41,14 @@ reselected or resumed.
 
 ## Safety and lifecycle evidence
 
-A separate local state reaches verification with G4 passed, then records two
-distinct failed-review evidence files for a verification finding. Retry
-exhaustion blocks the state, records its retry-exhaustion blocker, and rejects
-task switching. A handoff remains available. Human `unblock` preserves the
-active task and retry history; a passing review then completes that same task
-and resets retries. The test applies a new manual block while G4 remains
-passed and no task is active, and asserts that verification-to-PR is denied by
-the distinct blocked-only transition message.
+At verification, starting each preparation/finding task atomically leaves G4
+pending and records two distinct failed-review evidence files for a finding.
+Retry exhaustion blocks the state, records its retry-exhaustion blocker, and
+rejects task switching. A handoff remains available. Human `unblock` preserves
+the active task and retry history; a passing review completes that same task
+and resets retries. Only a fresh final review then passes G4. The test applies
+a new manual block with no active task and asserts that verification-to-PR is
+denied by the distinct blocked-only transition message.
 
 For the main pilot, G3 passes only through the production command's real
 OpenSpec status/instruction checks and progress ledger. G4 consumes the exact

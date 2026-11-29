@@ -12,7 +12,7 @@ repository root, after confirming `.sdd/` is ignored.
 | `transition` | `python3 scripts/sdd_state.py transition <change> <stage>` | Only the legal lifecycle edge and its gate guards; examples below. |
 | `set-gate` | `python3 scripts/sdd_state.py set-gate <change> <g1\|g2\|g3\|g4> <pending\|passed\|failed> --evidence "<evidence>" [--evidence-file <path>]` | Passed gates require a non-empty summary. Passed G3/G4 additionally require their exact machine-readable evidence file. |
 | `set-role` | `python3 scripts/sdd_state.py set-role <change> <role>` | When responsibility changes; set `human_owner` for escalation. |
-| `set-task` | `python3 scripts/sdd_state.py set-task <change> "<task-id>"` | Start a non-empty task only when none is active; same task is a no-op; task hopping/clearing and blocked state fail. |
+| `set-task` | `python3 scripts/sdd_state.py set-task <change> "<task-id>"` | Start a non-empty task only when none is active; same task is a no-op; task hopping/clearing and blocked state fail. An implementation task atomically invalidates G3/G4; a verification task invalidates G4. |
 | `complete-task` | `python3 scripts/sdd_state.py complete-task <change> --task <id> --evidence-file <path>` | Active implementation/verification task only, after a clean review file inside that task's evidence directory. |
 | `retry` | `python3 scripts/sdd_state.py retry <change> --task <id> --evidence-file <path>` | Active implementation/verification task only, immediately after a failed/changes-required review file inside that task directory. |
 | `block` | `python3 scripts/sdd_state.py block <change> "<reason>"` | A blocker/spec conflict/escalation is discovered. |
@@ -161,12 +161,22 @@ feature SHA and archive SHA before deleting local state.
 For a final-review finding, set or retain an active verification task when it
 can be addressed in verification; otherwise transition `verification` to
 `implementation`. Follow the same review evidence, retry, block, and human
-escalation loop. G4 cannot pass until every finding is resolved and the active
-task is cleared.
+escalation loop. Starting the verification task resets G4 to `pending`;
+transitioning back to implementation resets both G3 and G4. The state records
+an explicit invalidation reason and timestamp while existing progress/review
+artifacts preserve prior evidence. Completing the task does not restore a
+gate. G3 must be freshly passed before returning to verification after
+implementation, and G4 must be freshly passed after the last invalidating
+event before `pr_open`.
 
 On archive conflict/validation failure, record `set-archive ... --status
 failed`, preserve `.sdd`, and stop. Human/agent remediation starts on a branch
 from main; never mutate main, resolve conflicts automatically, or clean early.
+Archive commits record `OpenSpec-Archive-Path:
+openspec/changes/archive/YYYY-MM-DD-<change>`. Recovery validates that exact
+safe path and, when replay occurs on another date, atomically renames the one
+newly generated current-date directory to the recorded path before strict
+validation, staging, and exact tree comparison.
 
 ## Handoffs, precedence, and blocked sessions
 

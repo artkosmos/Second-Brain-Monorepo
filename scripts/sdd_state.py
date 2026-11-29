@@ -255,6 +255,19 @@ def save_state(path: Path, state: dict[str, Any]) -> None:
     atomic_write(path, json.dumps(state, indent=2, sort_keys=True) + "\n")
 
 
+def invalidate_gates(
+    state: dict[str, Any], gates: tuple[str, ...], reason: str
+) -> None:
+    timestamp = now()
+    for gate_name in gates:
+        state["gates"][gate_name] = {
+            "status": "pending",
+            "evidence": reason,
+            "evidence_file": None,
+            "updated_at": timestamp,
+        }
+
+
 def run_openspec(args: list[str], root: Path) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(
@@ -508,7 +521,15 @@ def command_show(args: argparse.Namespace, root: Path) -> None:
 
 def command_transition(args: argparse.Namespace, root: Path) -> None:
     path, state = load_state(root, args.change)
+    previous_stage = state["stage"]
     allowed_transition(state, args.target_stage)
+    if previous_stage == "verification" and args.target_stage == "implementation":
+        invalidate_gates(
+            state,
+            ("g3", "g4"),
+            "Invalidated by transition verification -> implementation; "
+            "implementation fixes require fresh task and final review evidence.",
+        )
     state["stage"] = args.target_stage
     save_state(path, state)
 
@@ -552,6 +573,18 @@ def command_set_task(args: argparse.Namespace, root: Path) -> None:
         raise StateError("cannot replace or clear active task; complete it first")
     if not task:
         raise StateError("task must be non-empty")
+    if state["stage"] == "implementation":
+        invalidate_gates(
+            state,
+            ("g3", "g4"),
+            f"Invalidated by starting implementation task: {task}.",
+        )
+    elif state["stage"] == "verification":
+        invalidate_gates(
+            state,
+            ("g4",),
+            f"Invalidated by starting verification task: {task}.",
+        )
     state["active_task"] = task
     state["retry"]["attempts"] = 0
     state["retry"]["task"] = task

@@ -44,6 +44,9 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 - Passed gates reject empty evidence. G3/G4 require `--evidence-file` and the
   machine-readable formats in `bridge.md`; prose or substring matches cannot
   satisfy them.
+- Starting implementation work invalidates G3/G4; starting a verification
+  finding invalidates G4. Returning from verification to implementation also
+  invalidates both. Never reuse a stale pass after fixes.
 - Do not change/relax the spec, absorb scope, resolve a spec conflict, continue
   blocked work, mutate main during archive failure, or delete `.sdd` early.
 - Before ending unfinished implementation/review, run `prepare-handoff` with

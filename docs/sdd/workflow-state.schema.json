@@ -75,7 +75,7 @@
         "status": {"enum": ["pending", "passed", "failed"]},
         "evidence": {
           "type": "string",
-          "description": "A concise evidence summary; non-empty whenever status is passed."
+          "description": "A concise evidence summary; non-empty whenever status is passed, or an explicit reason when a previously passed gate is invalidated to pending."
         },
         "evidence_file": {
           "type": ["string", "null"],

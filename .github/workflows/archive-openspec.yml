@@ -196,6 +196,27 @@ jobs:
             BASE_SHA="$(git rev-parse HEAD)"
             git switch --create "$BRANCH" HEAD
             python3 scripts/openspec_archive.py archive "$CHANGE"
+            ARCHIVE_PATH="$(python3 - "$CHANGE" <<'PY'
+          import datetime
+          import re
+          import sys
+          from pathlib import Path
+
+          change = sys.argv[1]
+          root = Path("openspec/changes/archive")
+          matches = list(root.glob(f"*-{change}"))
+          if len(matches) != 1:
+              raise SystemExit("archive command did not generate exactly one archive directory")
+          path = matches[0]
+          match = re.fullmatch(
+              rf"(\d{{4}}-\d{{2}}-\d{{2}})-{re.escape(change)}", path.name
+          )
+          if not path.is_dir() or path.is_symlink() or not match:
+              raise SystemExit("archive command generated an unsafe archive directory")
+          datetime.date.fromisoformat(match.group(1))
+          print(path.as_posix())
+          PY
+            )"
             git add openspec
             git diff --cached --quiet && {
               echo "archive command produced no staged OpenSpec changes" >&2
@@ -206,7 +227,8 @@ jobs:
             git commit -m "chore(openspec): archive ${CHANGE} (${SHORT_SHA})" \
               -m "OpenSpec-Change: ${CHANGE}" \
               -m "Feature-Merge-SHA: ${FEATURE_SHA}" \
-              -m "Archive-Base-SHA: ${BASE_SHA}"
+              -m "Archive-Base-SHA: ${BASE_SHA}" \
+              -m "OpenSpec-Archive-Path: ${ARCHIVE_PATH}"
             archive_sha="$(git rev-parse HEAD)"
             verify_archive "$archive_sha" "$BRANCH"
             git push origin "$BRANCH"
