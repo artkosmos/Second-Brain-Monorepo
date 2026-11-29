@@ -10,7 +10,7 @@ repository root, after confirming `.sdd/` is ignored.
 | `init` | `python3 scripts/sdd_state.py init <change>` | New selected change entering discovery/planning; no state exists. |
 | `show` | `python3 scripts/sdd_state.py show <change>` | Any time, including blocked sessions. |
 | `transition` | `python3 scripts/sdd_state.py transition <change> <stage>` | Only the legal lifecycle edge and its gate guards; examples below. |
-| `set-gate` | `python3 scripts/sdd_state.py set-gate <change> <g1\|g2\|g3\|g4> <pending\|passed\|failed> --evidence "<evidence>"` | Record actual validation/review evidence; never manufacture a pass. |
+| `set-gate` | `python3 scripts/sdd_state.py set-gate <change> <g1\|g2\|g3\|g4> <pending\|passed\|failed> --evidence "<evidence>" [--evidence-file <path>]` | Passed gates require a non-empty summary. Passed G3/G4 additionally require their exact machine-readable evidence file. |
 | `set-role` | `python3 scripts/sdd_state.py set-role <change> <role>` | When responsibility changes; set `human_owner` for escalation. |
 | `set-task` | `python3 scripts/sdd_state.py set-task <change> "<task-id>"` | Start a non-empty task only when none is active; same task is a no-op; task hopping/clearing and blocked state fail. |
 | `complete-task` | `python3 scripts/sdd_state.py complete-task <change> --task <id> --evidence-file <path>` | Active implementation/verification task only, after a clean review file inside that task's evidence directory. |
@@ -75,8 +75,10 @@ For each incomplete task:
 4. On retry exhaustion, state is blocked: do not start another task, alter the
    checkbox, or continue under deadline pressure. Set `human_owner`, prepare a
    handoff, and wait for an explicit `unblock`.
-5. Only after `review.md` contains both `Spec compliance: PASS` and
-   `Task quality: APPROVED`, fetch the latest apply JSON again and verify its
+5. Only after `review.md` has exactly one full-line
+   `Spec compliance: PASS` header and exactly one full-line
+   `Task quality: APPROVED` header, with no failed/changes-required verdict or
+   Critical/Important blocker, fetch the latest apply JSON again and verify its
    `sourcePath`/`line` still contains the expected unchecked task text. Flip
    that exact checkbox to `[x]`, rerun
    `openspec instructions apply --change <change> --json`, and confirm
@@ -87,18 +89,51 @@ For each incomplete task:
 
 ## G3, G4, PR, and archive sequence
 
-G3 requires every task complete in the rerun apply output and clean per-task
-brief/report/diff/check/review evidence:
+G3 queries real `openspec list --json` and latest apply instructions itself.
+The change must have exact `complete` status and equal task counts, with no
+active task or blocked state. Its required evidence file is exactly
+`.sdd/<change>/superpowers/progress.md`; it has one entry for every canonical
+apply task ID and no extra entries:
+
+```text
+## Task 001-normalized-title
+Completion: COMPLETE
+Spec compliance: PASS
+Task quality: APPROVED
+Evidence: tasks/001-normalized-title/diff-evidence.md
+```
+
+The evidence value must be non-empty and should reference the task's
+brief/report/review and diff/check evidence. Pass G3 with:
 
 ```bash
-python3 scripts/sdd_state.py set-gate <change> g3 passed --evidence "<ledger summary>"
+python3 scripts/sdd_state.py set-gate <change> g3 passed \
+  --evidence "<ledger summary>" \
+  --evidence-file ".sdd/<change>/superpowers/progress.md"
 python3 scripts/sdd_state.py transition <change> verification
 ```
 
-After whole-branch review and project checks have no blocking finding:
+After whole-branch review and project checks have no blocking finding, write a
+Markdown file named `final-review*.md` inside
+`.sdd/<change>/superpowers/`. Verdict lines are unique, exact, and
+machine-readable:
+
+```text
+Spec compliance: PASS
+Task quality: APPROVED
+Critical blockers: 0
+Important blockers: 0
+Verification: PASS
+Verification evidence: <non-empty commands/results>
+```
+
+`FAIL`, `FAILED`, `CHANGES REQUIRED`, duplicate/conflicting verdicts, or any
+Critical/Important blocker reject the evidence. Then:
 
 ```bash
-python3 scripts/sdd_state.py set-gate <change> g4 passed --evidence "<review and checks>"
+python3 scripts/sdd_state.py set-gate <change> g4 passed \
+  --evidence "<review and checks>" \
+  --evidence-file ".sdd/<change>/superpowers/final-review.md"
 python3 scripts/sdd_state.py transition <change> pr_open
 python3 scripts/sdd_state.py set-pr <change> --url <pr-url> --head-sha <head-sha> --merged-sha <feature-sha> --checks-green
 python3 scripts/sdd_state.py transition <change> awaiting_archive

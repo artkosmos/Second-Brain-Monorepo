@@ -112,35 +112,88 @@ jobs:
           printf 'change=%s\nbranch=%s\n' "$CHANGE" "$BRANCH" >> "$GITHUB_OUTPUT"
 
           existing="$(gh pr list --head "$BRANCH" --state all \
-            --json url,state,mergedAt)"
-          merged_url="$(jq -r \
-            '[.[] | select(.mergedAt != null)][0].url // empty' \
-            <<<"$existing")"
-          if [[ -n "$merged_url" ]]; then
-            echo "Archive PR is already merged: $merged_url"
-            printf 'archive_pr=%s\n' "$merged_url" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          open_url="$(jq -r \
-            '[.[] | select(.state == "OPEN")][0].url // empty' <<<"$existing")"
-          if [[ -n "$open_url" ]]; then
-            echo "Archive PR is already open: $open_url"
-            printf 'archive_pr=%s\n' "$open_url" >> "$GITHUB_OUTPUT"
-            if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
-              gh workflow run quality-gates.yml --ref "$BRANCH"
-            else
-              echo "Archive branch is absent; not dispatching quality gates."
-            fi
-            exit 0
-          fi
-          if [[ "$(jq 'length' <<<"$existing")" -ne 0 ]]; then
+            --json number,url,state,mergedAt,headRefName,headRefOid,baseRefName)"
+          if [[ "$(jq '[.[] | select(.state == "CLOSED" and .mergedAt == null)] | length' \
+            <<<"$existing")" -ne 0 ]]; then
             echo "closed, unmerged archive PR exists for $BRANCH; reopen it or resolve it before retrying" >&2
             exit 1
           fi
 
-          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
-            echo "Archive branch exists without a PR; creating the recoverable PR."
+          verify_archive() {
+            local archive_sha="$1"
+            local branch_ref="${2:-}"
+            git cat-file -e "${archive_sha}^{commit}" 2>/dev/null || \
+              git fetch --no-tags origin "$archive_sha"
+            local declared_base
+            declared_base="$(git show -s --format=%B "$archive_sha" |
+              awk -F': ' '$1 == "Archive-Base-SHA" {print $2}')"
+            [[ "$declared_base" =~ ^[0-9a-f]{40}$ ]] || {
+              echo "archive commit lacks one valid Archive-Base-SHA trailer" >&2
+              return 1
+            }
+            args=(
+              --repo "$GITHUB_WORKSPACE"
+              --change "$CHANGE"
+              --feature-sha "$FEATURE_SHA"
+              --base-sha "$declared_base"
+              --archive-sha "$archive_sha"
+              --main-ref origin/main
+            )
+            if [[ -n "$branch_ref" ]]; then
+              args+=(--branch-ref "$branch_ref")
+            fi
+            python3 scripts/archive_recovery.py "${args[@]}"
+          }
+
+          merged_count="$(jq '[.[] | select(.mergedAt != null)] | length' <<<"$existing")"
+          if [[ "$merged_count" -gt 1 ]]; then
+            echo "multiple merged archive PRs exist for deterministic branch" >&2
+            exit 1
+          elif [[ "$merged_count" -eq 1 ]]; then
+            merged="$(jq -c '[.[] | select(.mergedAt != null)][0]' <<<"$existing")"
+            [[ "$(jq -r .headRefName <<<"$merged")" == "$BRANCH" ]]
+            [[ "$(jq -r .baseRefName <<<"$merged")" == "main" ]]
+            merged_sha="$(jq -r .headRefOid <<<"$merged")"
+            merged_number="$(jq -r .number <<<"$merged")"
+            git cat-file -e "${merged_sha}^{commit}" 2>/dev/null || \
+              git fetch --no-tags origin "pull/${merged_number}/head"
+            verify_archive "$merged_sha"
+            merged_url="$(jq -r .url <<<"$merged")"
+            echo "Validated already-merged archive PR: $merged_url"
+            printf 'archive_pr=%s\n' "$merged_url" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          open_count="$(jq '[.[] | select(.state == "OPEN")] | length' <<<"$existing")"
+          if [[ "$open_count" -gt 1 ]]; then
+            echo "multiple open archive PRs exist for deterministic branch" >&2
+            exit 1
+          elif [[ "$open_count" -eq 1 ]]; then
+            open="$(jq -c '[.[] | select(.state == "OPEN")][0]' <<<"$existing")"
+            [[ "$(jq -r .headRefName <<<"$open")" == "$BRANCH" ]]
+            [[ "$(jq -r .baseRefName <<<"$open")" == "main" ]]
+            open_sha="$(jq -r .headRefOid <<<"$open")"
+            remote_sha="$(git ls-remote --heads origin "refs/heads/$BRANCH" | awk '{print $1}')"
+            [[ -n "$remote_sha" && "$remote_sha" == "$open_sha" ]] || {
+              echo "open archive PR head does not match remote deterministic branch" >&2
+              exit 1
+            }
+            git fetch --no-tags origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+            verify_archive "$open_sha" "refs/remotes/origin/$BRANCH"
+            open_url="$(jq -r .url <<<"$open")"
+            echo "Validated already-open archive PR: $open_url"
+            printf 'archive_pr=%s\n' "$open_url" >> "$GITHUB_OUTPUT"
+            gh workflow run quality-gates.yml --ref "$BRANCH"
+            exit 0
+          fi
+
+          remote_sha="$(git ls-remote --heads origin "refs/heads/$BRANCH" | awk '{print $1}')"
+          if [[ -n "$remote_sha" ]]; then
+            git fetch --no-tags origin "refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+            verify_archive "$remote_sha" "refs/remotes/origin/$BRANCH"
+            echo "Validated archive branch exists without a PR; creating the recoverable PR."
           else
+            BASE_SHA="$(git rev-parse HEAD)"
             git switch --create "$BRANCH" HEAD
             python3 scripts/openspec_archive.py archive "$CHANGE"
             git add openspec
@@ -150,7 +203,12 @@ jobs:
             }
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "chore(openspec): archive ${CHANGE} (${SHORT_SHA})"
+            git commit -m "chore(openspec): archive ${CHANGE} (${SHORT_SHA})" \
+              -m "OpenSpec-Change: ${CHANGE}" \
+              -m "Feature-Merge-SHA: ${FEATURE_SHA}" \
+              -m "Archive-Base-SHA: ${BASE_SHA}"
+            archive_sha="$(git rev-parse HEAD)"
+            verify_archive "$archive_sha" "$BRANCH"
             git push origin "$BRANCH"
           fi
 

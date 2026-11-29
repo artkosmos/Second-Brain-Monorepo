@@ -27,7 +27,7 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 | Planning | Author proposal/spec/design/tasks; record material decisions and sources in `decision-log.md`; run strict validation before G1; initialize local state and set G1 only with evidence. |
 | Approval | Set G2 only after explicit human approval, transition to `implementation_ready`, and ask the user to open a new implementation chat. Planning interruption/boundary intentionally uses authoritative OpenSpec artifacts plus state—not a prose handoff, which could become stale competing requirements. |
 | Implementation | Require `implementation_ready` or `implementation`; read state, latest applicable handoff, and every OpenSpec `contextFiles`; follow `bridge.md`. |
-| Verification | Pass G3 only after all OpenSpec tasks and clean ledger evidence; transition to `verification`; final review and project checks pass G4 before `pr_open`. |
+| Verification | Pass G3 only through real OpenSpec completion checks and the exact `progress.md` ledger format; transition to `verification`; exact final-review verdicts and verification evidence pass G4 before `pr_open`. |
 | Archive | Preserve `.sdd/<change>` through PR feedback; record merged feature SHA/checks, transition to `awaiting_archive`, and use deterministic CI for archive. |
 | Cleanup | Use guarded cleanup only after archive PR merge and exact SHA confirmation. |
 
@@ -41,6 +41,9 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 - Speed or deadlines never bypass review, retries, gates, or escalation.
 - After clean review, verify and update the exact OpenSpec checkbox, confirm
   apply progress, and append evidence before `complete-task` clears state.
+- Passed gates reject empty evidence. G3/G4 require `--evidence-file` and the
+  machine-readable formats in `bridge.md`; prose or substring matches cannot
+  satisfy them.
 - Do not change/relax the spec, absorb scope, resolve a spec conflict, continue
   blocked work, mutate main during archive failure, or delete `.sdd` early.
 - Before ending unfinished implementation/review, run `prepare-handoff` with

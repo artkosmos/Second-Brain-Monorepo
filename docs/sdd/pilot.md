@@ -18,10 +18,13 @@ records this choice.
 
 The test runs `openspec validate <change> --strict`, then drives the real
 `scripts/sdd_state.py` with subprocesses through G1/G2, planning,
-implementation readiness, and implementation. It creates local task evidence,
-records a failed review and retry, records a clean review, updates each exact
-OpenSpec checkbox, and verifies that `openspec list --json` advances from one
-of two to two of two completed tasks.
+implementation readiness, and implementation. For every task it calls real
+`openspec instructions apply --change ... --json`, derives the documented
+zero-padded canonical ID, verifies the returned `sourcePath`, line, unchecked
+text, and then edits only that checkbox. A second apply call must report the
+task done and progress incremented. It creates real `brief.md`, `report.md`,
+`review.md`, and diff/evidence references under each canonical task directory,
+and maintains the exact machine-checked `progress.md` ledger.
 
 Planning and implementation context separation is simulated by an independent
 Python subprocess and file-only recovery. The parent passes it only the
@@ -47,8 +50,11 @@ and resets retries. The test applies a new manual block while G4 remains
 passed and no task is active, and asserts that verification-to-PR is denied by
 the distinct blocked-only transition message.
 
-For the main pilot, G3 and G4 pass before deterministic, fake PR metadata is
-recorded. The test invokes the real `scripts/openspec_archive.py archive`
+For the main pilot, G3 passes only through the production command's real
+OpenSpec status/instruction checks and progress ledger. G4 consumes the exact
+production final-review headers, blocker counts, and verification evidence.
+Only then is deterministic fake PR metadata recorded. The test invokes the
+real `scripts/openspec_archive.py archive`
 command, verifies the canonical specification and dated archive directory,
 and reruns `openspec validate --all --strict`. It records deterministic fake
 archive metadata, transitions to archived, then runs guarded cleanup with the
@@ -61,8 +67,9 @@ state and cleanup tombstone are absent.
 - `openspec --version` matches `2.2.x`; the test skips only when the executable
   is absent.
 - `openspec validate pilot-docs-tooling --strict` passes before task execution.
-- `openspec list --json` reports `1/2`, then `2/2` completed tasks after the
-  exact checkbox updates.
+- Real apply JSON reports the latest source line and `0/2`, `1/2`, then `2/2`
+  progress around exact checkbox updates; `openspec list --json` agrees.
+- Production G3 and G4 commands accept the exact local evidence artifacts.
 - `openspec validate --all --strict` passes after real archiving.
 
 ## Remaining hosted validation

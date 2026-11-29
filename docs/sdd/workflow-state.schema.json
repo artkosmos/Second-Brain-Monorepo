@@ -70,10 +70,17 @@
     "gate": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["status", "evidence", "updated_at"],
+      "required": ["status", "evidence", "evidence_file", "updated_at"],
       "properties": {
         "status": {"enum": ["pending", "passed", "failed"]},
-        "evidence": {"type": "string"},
+        "evidence": {
+          "type": "string",
+          "description": "A concise evidence summary; non-empty whenever status is passed."
+        },
+        "evidence_file": {
+          "type": ["string", "null"],
+          "description": "Required for passed G3/G4 and confined to .sdd/<change>/superpowers."
+        },
         "updated_at": {"type": "string", "format": "date-time"}
       }
     }

@@ -10,10 +10,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -108,7 +110,10 @@ def default_state(change: str, retries: int) -> dict[str, Any]:
         "status": "active",
         "current_role": "sdd_orchestrator",
         "gates": {
-            gate: {"status": "pending", "evidence": "", "updated_at": timestamp}
+            gate: {
+                "status": "pending", "evidence": "", "evidence_file": None,
+                "updated_at": timestamp,
+            }
             for gate in GATES
         },
         "active_task": None,
@@ -137,6 +142,11 @@ def load_state(root: Path, change: str) -> tuple[Path, dict[str, Any]]:
     retry = state.get("retry") if isinstance(state, dict) else None
     if isinstance(retry, dict) and set(retry) == {"attempts", "max_review_retries"}:
         retry["task"] = state.get("active_task")
+    gates = state.get("gates") if isinstance(state, dict) else None
+    if isinstance(gates, dict):
+        for gate in gates.values():
+            if isinstance(gate, dict) and "evidence_file" not in gate:
+                gate["evidence_file"] = None
     validate_state(state)
     if state["version"] != 1 or state["change_id"] != change:
         raise StateError("unsupported or mismatched state")
@@ -174,13 +184,22 @@ def validate_state(state: Any) -> None:
     if not isinstance(gates, dict) or set(gates) != set(GATES):
         raise StateError("invalid state gates")
     for gate in gates.values():
-        if not isinstance(gate, dict) or set(gate) != {"status", "evidence", "updated_at"}:
+        if not isinstance(gate, dict) or set(gate) != {
+            "status", "evidence", "evidence_file", "updated_at",
+        }:
             raise StateError("invalid state gate")
         if not isinstance(gate["status"], str) or gate["status"] not in (
             "pending", "passed", "failed",
         ):
             raise StateError("invalid state gate status")
-        if not isinstance(gate["evidence"], str) or not isinstance(gate["updated_at"], str):
+        if (
+            not isinstance(gate["evidence"], str)
+            or (
+                gate["evidence_file"] is not None
+                and not isinstance(gate["evidence_file"], str)
+            )
+            or not isinstance(gate["updated_at"], str)
+        ):
             raise StateError("invalid state gate values")
     retry = state["retry"]
     if not isinstance(retry, dict) or set(retry) != {"attempts", "max_review_retries", "task"}:
@@ -234,6 +253,206 @@ def validate_reference(
 def save_state(path: Path, state: dict[str, Any]) -> None:
     state["updated_at"] = now()
     atomic_write(path, json.dumps(state, indent=2, sort_keys=True) + "\n")
+
+
+def run_openspec(args: list[str], root: Path) -> subprocess.CompletedProcess[str]:
+    try:
+        return subprocess.run(
+            ["openspec", *args], cwd=root, text=True, capture_output=True, check=False
+        )
+    except OSError as error:
+        raise StateError("openspec executable unavailable") from error
+
+
+def openspec_json(args: list[str], root: Path, context: str) -> Any:
+    result = run_openspec(args, root)
+    if result.returncode:
+        raise StateError(f"{context} failed")
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise StateError(f"{context} returned invalid JSON") from error
+
+
+def exact_headers(content: str) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    duplicates: set[str] = set()
+    for line in content.splitlines():
+        match = re.fullmatch(r"([A-Za-z][A-Za-z -]*):[ \t]*(.*)", line)
+        if not match:
+            continue
+        key, value = match.groups()
+        if key in headers:
+            duplicates.add(key)
+        headers[key] = value.strip()
+    if duplicates:
+        raise StateError(
+            "review evidence has duplicate verdict header: "
+            + ", ".join(sorted(duplicates))
+        )
+    return headers
+
+
+def require_clean_review(content: str, context: str = "review evidence") -> None:
+    headers = exact_headers(content)
+    if (
+        headers.get("Spec compliance") != "PASS"
+        or headers.get("Task quality") != "APPROVED"
+    ):
+        raise StateError(f"{context} lacks exact clean verdict headers")
+    if headers.get("Review outcome") in {"FAILED", "CHANGES REQUIRED"}:
+        raise StateError(f"{context} contains a failed verdict")
+    for key, value in headers.items():
+        if key.lower().startswith(("critical", "important")) and value.lower() not in {
+            "0", "none",
+        }:
+            raise StateError(f"{context} contains a critical/important blocker")
+    verdict_values = {
+        value.upper() for key, value in headers.items()
+        if key in {"Spec compliance", "Task quality", "Review outcome"}
+    }
+    if verdict_values & {"FAIL", "FAILED", "CHANGES REQUIRED"}:
+        raise StateError(f"{context} contains a failed verdict")
+
+
+def slug(text: str) -> str:
+    normalized = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", normalized.lower()).strip("-")
+
+
+def instruction_tasks(payload: Any) -> list[dict[str, Any]]:
+    if not isinstance(payload, dict) or not isinstance(payload.get("tasks"), list):
+        raise StateError("openspec apply instructions returned invalid task data")
+    tasks = payload["tasks"]
+    if not tasks or not all(isinstance(task, dict) for task in tasks):
+        raise StateError("openspec apply instructions returned invalid task data")
+    for task in tasks:
+        if (
+            not isinstance(task.get("description"), str)
+            or not task["description"].strip()
+            or not isinstance(task.get("sourcePath"), str)
+            or type(task.get("line")) is not int
+            or task["line"] < 1
+        ):
+            raise StateError("openspec apply instructions returned invalid task data")
+    return tasks
+
+
+def canonical_task_ids(tasks: list[dict[str, Any]]) -> list[str]:
+    result = []
+    for ordinal, task in enumerate(tasks, start=1):
+        title = re.sub(r"^\s*\d+(?:\.\d+)*\s+", "", task["description"])
+        result.append(f"{ordinal:03d}-{slug(title)}")
+    return result
+
+
+def require_complete_change(root: Path, change: str) -> list[dict[str, Any]]:
+    version = run_openspec(["--version"], root)
+    if version.returncode or not re.fullmatch(r"2\.2\.\d+", version.stdout.strip()):
+        raise StateError("G3 requires OpenSpec CLI 2.2.x")
+    listing = openspec_json(["list", "--json"], root, "openspec list")
+    if not isinstance(listing, dict) or not isinstance(listing.get("changes"), list):
+        raise StateError("openspec list returned invalid change data")
+    matches = [
+        item for item in listing["changes"]
+        if isinstance(item, dict) and item.get("name") == change
+    ]
+    if len(matches) != 1:
+        raise StateError("G3 requires exactly one active OpenSpec change")
+    item = matches[0]
+    total, completed = item.get("totalTasks"), item.get("completedTasks")
+    if (
+        item.get("status") != "complete"
+        or type(total) is not int
+        or type(completed) is not int
+        or completed != total
+    ):
+        raise StateError("G3 requires complete OpenSpec task status")
+    instructions = openspec_json(
+        ["instructions", "apply", "--change", change, "--json"],
+        root,
+        "openspec apply instructions",
+    )
+    tasks = instruction_tasks(instructions)
+    for task in tasks:
+        if task.get("status") != "complete" and task.get("done") is not True:
+            raise StateError("G3 requires every OpenSpec instruction task complete")
+    if len(tasks) != total:
+        raise StateError("G3 OpenSpec task sources disagree")
+    return tasks
+
+
+def read_gate_evidence(
+    root: Path, change: str, evidence_file: str | None, expected_name: str | None
+) -> tuple[Path, str]:
+    if not evidence_file:
+        raise StateError("passed gate requires --evidence-file")
+    superpowers = (change_path(root, change) / "superpowers").resolve()
+    candidate = Path(evidence_file)
+    if not candidate.is_absolute():
+        candidate = root / candidate
+    try:
+        path = candidate.resolve(strict=True)
+        path.relative_to(superpowers)
+    except (OSError, ValueError):
+        raise StateError("gate evidence file must be inside change superpowers directory")
+    if expected_name and path != superpowers / expected_name:
+        raise StateError(f"G3 evidence file must be {expected_name}")
+    if not path.is_file():
+        raise StateError("gate evidence must be a regular file")
+    content = path.read_text(encoding="utf-8")
+    if not content.strip():
+        raise StateError("gate evidence file must be non-empty")
+    return path, content
+
+
+def progress_entries(content: str) -> dict[str, dict[str, str]]:
+    entries: dict[str, dict[str, str]] = {}
+    matches = list(re.finditer(r"(?m)^## Task ([^\s]+)[ \t]*$", content))
+    if not matches:
+        raise StateError("G3 progress ledger has no task entries")
+    for index, match in enumerate(matches):
+        task_id = match.group(1)
+        if task_id in entries:
+            raise StateError("G3 progress ledger has duplicate task IDs")
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(content)
+        entries[task_id] = exact_headers(content[match.end():end])
+    return entries
+
+
+def require_g3_evidence(root: Path, change: str, evidence_file: str | None) -> None:
+    tasks = require_complete_change(root, change)
+    _, content = read_gate_evidence(root, change, evidence_file, "progress.md")
+    entries = progress_entries(content)
+    expected = canonical_task_ids(tasks)
+    if set(entries) != set(expected):
+        raise StateError("G3 progress ledger task IDs do not match OpenSpec tasks")
+    for task_id in expected:
+        entry = entries[task_id]
+        if (
+            entry.get("Completion") != "COMPLETE"
+            or entry.get("Spec compliance") != "PASS"
+            or entry.get("Task quality") != "APPROVED"
+            or not entry.get("Evidence")
+        ):
+            raise StateError(f"G3 progress ledger entry is not clean: {task_id}")
+
+
+def require_g4_evidence(root: Path, change: str, evidence_file: str | None) -> None:
+    path, content = read_gate_evidence(root, change, evidence_file, None)
+    if not path.name.startswith("final-review") or path.suffix != ".md":
+        raise StateError("G4 requires a final-review Markdown evidence file")
+    require_clean_review(content, "G4 final-review evidence")
+    headers = exact_headers(content)
+    required = {
+        "Critical blockers": "0",
+        "Important blockers": "0",
+        "Verification": "PASS",
+    }
+    if any(headers.get(key) != value for key, value in required.items()):
+        raise StateError("G4 final-review evidence has blocking verdicts")
+    if not headers.get("Verification evidence"):
+        raise StateError("G4 final-review evidence lacks verification evidence")
 
 
 def allowed_transition(state: dict[str, Any], target: str) -> None:
@@ -296,14 +515,21 @@ def command_transition(args: argparse.Namespace, root: Path) -> None:
 
 def command_set_gate(args: argparse.Namespace, root: Path) -> None:
     path, state = load_state(root, args.change)
+    if args.status == "passed" and not args.evidence.strip():
+        raise StateError("passed gate requires non-empty evidence")
     if args.status == "passed" and args.gate == "g3":
         if state["active_task"] is not None or state["status"] == "blocked":
             raise StateError("cannot pass G3 with an active task or blocked state")
+        require_g3_evidence(root, args.change, args.evidence_file)
     if args.status == "passed" and args.gate == "g4":
         if state["status"] == "blocked" or state["active_task"] is not None:
             raise StateError("cannot pass G4 with an active task or blocked state")
+        require_g4_evidence(root, args.change, args.evidence_file)
     state["gates"][args.gate] = {
-        "status": args.status, "evidence": args.evidence, "updated_at": now(),
+        "status": args.status,
+        "evidence": args.evidence,
+        "evidence_file": args.evidence_file,
+        "updated_at": now(),
     }
     save_state(path, state)
 
@@ -368,8 +594,7 @@ def command_complete_task(args: argparse.Namespace, root: Path) -> None:
     path, state = load_state(root, args.change)
     require_active_task(state, args.task)
     evidence = read_review_evidence(root, args.change, args.task, args.evidence_file)
-    if "Spec compliance: PASS" not in evidence or "Task quality: APPROVED" not in evidence:
-        raise StateError("review evidence lacks clean spec and quality approval")
+    require_clean_review(evidence)
     state["active_task"] = None
     state["retry"]["attempts"] = 0
     state["retry"]["task"] = None
@@ -507,6 +732,7 @@ def parser() -> argparse.ArgumentParser:
     gate.add_argument("gate", choices=GATES)
     gate.add_argument("status", choices=("pending", "passed", "failed"))
     gate.add_argument("--evidence", required=True)
+    gate.add_argument("--evidence-file")
     role = commands.add_parser("set-role")
     role.add_argument("change")
     role.add_argument("role", choices=ROLES)

@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import os
 from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
@@ -28,6 +29,25 @@ class SddStateTests(unittest.TestCase):
         self.repo = Path(self.temp_dir.name)
         subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True)
         (self.repo / ".gitignore").write_text(".sdd/\n", encoding="utf-8")
+        executable = self.repo / "bin" / "openspec"
+        executable.parent.mkdir()
+        executable.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            "if sys.argv[1:] == ['--version']:\n"
+            " print('2.2.0')\n"
+            "elif sys.argv[1:3] == ['list', '--json']:\n"
+            " print(json.dumps({'changes':[{'name':'demo','status':'complete',"
+            "'completedTasks':1,'totalTasks':1}]}))\n"
+            "elif sys.argv[1:3] == ['instructions', 'apply']:\n"
+            " print(json.dumps({'tasks':[{'id':'1','description':'Test task',"
+            "'done':True,'sourcePath':'openspec/changes/demo/tasks.md','line':1}]}))\n"
+            "else: sys.exit(2)\n",
+            encoding="utf-8",
+        )
+        executable.chmod(0o755)
+        self.environment = dict(os.environ)
+        self.environment["PATH"] = f"{executable.parent}:{self.environment['PATH']}"
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
@@ -38,6 +58,7 @@ class SddStateTests(unittest.TestCase):
             cwd=self.repo,
             text=True,
             capture_output=True,
+            env=self.environment,
         )
         if success:
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -57,6 +78,41 @@ class SddStateTests(unittest.TestCase):
         path.write_text(content, encoding="utf-8")
         return path
 
+    def write_openspec_change(self, task_lines: list[str]) -> None:
+        change = self.repo / "openspec" / "changes" / "demo"
+        change.mkdir(parents=True, exist_ok=True)
+        (change / "tasks.md").write_text("\n".join(task_lines) + "\n", encoding="utf-8")
+
+    def gate_file(self, filename: str, content: str) -> Path:
+        path = self.repo / ".sdd" / "demo" / "superpowers" / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+        return path
+
+    def pass_g3(self, evidence: str = "all reviewed") -> None:
+        progress = self.gate_file(
+            "progress.md",
+            "## Task 001-test-task\nCompletion: COMPLETE\n"
+            "Spec compliance: PASS\nTask quality: APPROVED\n"
+            "Evidence: tasks/001-test-task/report.md\n",
+        )
+        self.command(
+            "set-gate", "demo", "g3", "passed", "--evidence", evidence,
+            "--evidence-file", str(progress),
+        )
+
+    def pass_g4(self, evidence: str = "verification green") -> None:
+        final = self.gate_file(
+            "final-review.md",
+            "Spec compliance: PASS\nTask quality: APPROVED\n"
+            "Critical blockers: 0\nImportant blockers: 0\n"
+            "Verification: PASS\nVerification evidence: tests passed\n",
+        )
+        self.command(
+            "set-gate", "demo", "g4", "passed", "--evidence", evidence,
+            "--evidence-file", str(final),
+        )
+
     def initialize_to_implementation(self) -> None:
         self.command("init", "demo")
         self.command("set-gate", "demo", "g1", "passed", "--evidence", "spec validated")
@@ -67,9 +123,9 @@ class SddStateTests(unittest.TestCase):
 
     def archive_state(self) -> None:
         self.initialize_to_implementation()
-        self.command("set-gate", "demo", "g3", "passed", "--evidence", "all reviewed")
+        self.pass_g3()
         self.command("transition", "demo", "verification")
-        self.command("set-gate", "demo", "g4", "passed", "--evidence", "verification green")
+        self.pass_g4()
         self.command("transition", "demo", "pr_open")
         self.command(
             "set-pr", "demo", "--url", "https://example.test/pr/1", "--head-sha", "abc", "--merged-sha", "def", "--checks-green"
@@ -120,7 +176,7 @@ class SddStateTests(unittest.TestCase):
         self.command(
             "complete-task", "demo", "--task", "task-1", "--evidence-file", str(review)
         )
-        self.command("set-gate", "demo", "g3", "passed", "--evidence", "reviewed")
+        self.pass_g3("reviewed")
         self.command("transition", "demo", "verification")
         self.command("transition", "demo", "implementation")
 
@@ -260,6 +316,129 @@ class SddStateTests(unittest.TestCase):
         self.assertIsNone(self.state()["active_task"])
         self.assertEqual(self.state()["retry"]["attempts"], 0)
 
+    def test_complete_task_requires_exact_unique_clean_verdict_headers(self) -> None:
+        self.initialize_to_implementation()
+        self.command("set-task", "demo", "task-1")
+        rejected = (
+            "Prefix Spec compliance: PASS suffix\nTask quality: APPROVED\n",
+            "Spec compliance: PASS\nSpec compliance: FAIL\nTask quality: APPROVED\n",
+            "Spec compliance: PASS\nTask quality: APPROVED\nTask quality: APPROVED\n",
+            "Spec compliance: PASS\nTask quality: CHANGES REQUIRED\n",
+            "Spec compliance: PASS\nTask quality: APPROVED\nReview outcome: FAILED\n",
+            "Spec compliance: PASS\nTask quality: APPROVED\nCritical blockers: 1\n",
+            "Spec compliance: PASS\nTask quality: APPROVED\nImportant blockers: unresolved\n",
+            "Spec compliance: PASS\nTask quality: APPROVED\nCritical: unresolved finding\n",
+            "Spec compliance: PASS\nTask quality: APPROVED\nImportant finding: unresolved\n",
+        )
+        for index, content in enumerate(rejected):
+            with self.subTest(content=content):
+                if self.state()["active_task"] is None:
+                    self.command("set-task", "demo", "task-1")
+                review = self.review_file("task-1", content)
+                result = self.command(
+                    "complete-task", "demo", "--task", "task-1",
+                    "--evidence-file", str(review), success=False,
+                )
+                self.assertIn("review evidence", result.stderr)
+                self.assertEqual(self.state()["active_task"], "task-1")
+
+    def test_passed_gate_rejects_empty_evidence(self) -> None:
+        self.command("init", "demo")
+        for evidence in ("", " \t "):
+            with self.subTest(evidence=evidence):
+                result = self.command(
+                    "set-gate", "demo", "g1", "passed", "--evidence", evidence,
+                    success=False,
+                )
+                self.assertIn("evidence", result.stderr)
+
+    def test_g3_requires_real_complete_openspec_and_clean_progress_ledger(self) -> None:
+        self.initialize_to_implementation()
+        progress = self.gate_file(
+            "progress.md",
+            "## Task 001-create-file\n"
+            "Completion: COMPLETE\n"
+            "Spec compliance: PASS\n"
+            "Task quality: APPROVED\n"
+            "Evidence: tasks/001-create-file/report.md\n",
+        )
+        complete = {
+            "changes": [{
+                "name": "demo", "status": "complete",
+                "completedTasks": 1, "totalTasks": 1,
+            }]
+        }
+        instructions = {
+            "tasks": [{
+                "id": "1.1", "description": "Create file", "status": "complete",
+                "sourcePath": "openspec/changes/demo/tasks.md", "line": 3,
+            }]
+        }
+        responses = [
+            subprocess.CompletedProcess([], 0, "2.2.0\n", ""),
+            subprocess.CompletedProcess([], 0, json.dumps(complete), ""),
+            subprocess.CompletedProcess([], 0, json.dumps(instructions), ""),
+        ]
+        args = SDD_STATE.argparse.Namespace(
+            change="demo", gate="g3", status="passed",
+            evidence="clean ledger", evidence_file=str(progress),
+        )
+        with mock.patch.object(SDD_STATE, "run_openspec", side_effect=responses):
+            SDD_STATE.command_set_gate(args, self.repo)
+        self.assertEqual(self.state()["gates"]["g3"]["status"], "passed")
+
+        progress.write_text(
+            "## Task 001-wrong\nCompletion: COMPLETE\n"
+            "Spec compliance: PASS\nTask quality: APPROVED\nEvidence: report.md\n",
+            encoding="utf-8",
+        )
+        responses = [
+            subprocess.CompletedProcess([], 0, "2.2.0\n", ""),
+            subprocess.CompletedProcess([], 0, json.dumps(complete), ""),
+            subprocess.CompletedProcess([], 0, json.dumps(instructions), ""),
+        ]
+        with mock.patch.object(SDD_STATE, "run_openspec", side_effect=responses):
+            with self.assertRaisesRegex(SDD_STATE.StateError, "ledger"):
+                SDD_STATE.command_set_gate(args, self.repo)
+
+    def test_g3_rejects_non_openspec_2_2_cli(self) -> None:
+        self.initialize_to_implementation()
+        progress = self.gate_file("progress.md", "non-empty\n")
+        args = SDD_STATE.argparse.Namespace(
+            change="demo", gate="g3", status="passed",
+            evidence="clean ledger", evidence_file=str(progress),
+        )
+        response = subprocess.CompletedProcess([], 0, "3.0.0\n", "")
+        with mock.patch.object(SDD_STATE, "run_openspec", return_value=response):
+            with self.assertRaisesRegex(SDD_STATE.StateError, "2.2"):
+                SDD_STATE.command_set_gate(args, self.repo)
+
+    def test_g4_requires_exact_final_review_and_verification_evidence(self) -> None:
+        self.initialize_to_implementation()
+        final_review = self.gate_file(
+            "final-review.md",
+            "Spec compliance: PASS\n"
+            "Task quality: APPROVED\n"
+            "Critical blockers: 0\n"
+            "Important blockers: 0\n"
+            "Verification: PASS\n"
+            "Verification evidence: full quality command exited 0\n",
+        )
+        args = SDD_STATE.argparse.Namespace(
+            change="demo", gate="g4", status="passed",
+            evidence="whole branch approved", evidence_file=str(final_review),
+        )
+        SDD_STATE.command_set_gate(args, self.repo)
+        self.assertEqual(self.state()["gates"]["g4"]["status"], "passed")
+        final_review.write_text(
+            "Spec compliance: PASS\nTask quality: APPROVED\n"
+            "Critical blockers: 0\nImportant blockers: 1\n"
+            "Verification: PASS\nVerification evidence: tests\n",
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(SDD_STATE.StateError, "final-review"):
+            SDD_STATE.command_set_gate(args, self.repo)
+
     def test_g3_and_g4_pass_guards(self) -> None:
         self.initialize_to_implementation()
         self.command("set-task", "demo", "task-1")
@@ -275,7 +454,7 @@ class SddStateTests(unittest.TestCase):
         self.command(
             "complete-task", "demo", "--task", "task-1", "--evidence-file", str(review)
         )
-        self.command("set-gate", "demo", "g3", "passed", "--evidence", "reviewed")
+        self.pass_g3("reviewed")
         self.command("transition", "demo", "verification")
         self.command("set-task", "demo", "final-review")
         self.command(
@@ -291,12 +470,12 @@ class SddStateTests(unittest.TestCase):
         self.command(
             "complete-task", "demo", "--task", "final-review", "--evidence-file", str(review)
         )
-        self.command("set-gate", "demo", "g4", "passed", "--evidence", "reviewed")
+        self.pass_g4("reviewed")
         self.command("transition", "demo", "pr_open")
 
     def test_g4_pass_rejects_blocked_state(self) -> None:
         self.initialize_to_implementation()
-        self.command("set-gate", "demo", "g3", "passed", "--evidence", "reviewed")
+        self.pass_g3("reviewed")
         self.command("transition", "demo", "verification")
         self.command("block", "demo", "decision required")
         self.command(
@@ -305,12 +484,12 @@ class SddStateTests(unittest.TestCase):
 
     def test_pr_transition_reports_each_failed_precondition(self) -> None:
         self.initialize_to_implementation()
-        self.command("set-gate", "demo", "g3", "passed", "--evidence", "reviewed")
+        self.pass_g3("reviewed")
         self.command("transition", "demo", "verification")
         missing_g4 = self.command("transition", "demo", "pr_open", success=False)
         self.assertIn("G4 must pass before pr_open", missing_g4.stderr)
 
-        self.command("set-gate", "demo", "g4", "passed", "--evidence", "reviewed")
+        self.pass_g4("reviewed")
         self.command("set-task", "demo", "verification-finding")
         active_task = self.command("transition", "demo", "pr_open", success=False)
         self.assertIn("active_task must be empty before pr_open", active_task.stderr)
@@ -392,9 +571,9 @@ class SddStateTests(unittest.TestCase):
 
     def test_archive_transition_requires_merged_feature_and_archive_evidence(self) -> None:
         self.initialize_to_implementation()
-        self.command("set-gate", "demo", "g3", "passed", "--evidence", "all reviewed")
+        self.pass_g3()
         self.command("transition", "demo", "verification")
-        self.command("set-gate", "demo", "g4", "passed", "--evidence", "verification green")
+        self.pass_g4()
         self.command("transition", "demo", "pr_open")
         self.command("transition", "demo", "awaiting_archive", success=False)
         self.command(
