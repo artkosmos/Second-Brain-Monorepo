@@ -13,11 +13,14 @@ Status: PASS
   `pr_open -> awaiting_archive` against active, blocked, or stale-G4 state.
 - Matched OpenSpec archive naming for already date-prefixed change IDs without
   doubled dates, while retaining trailer, path, tree, and replay validation.
+- Centralized initial archive-path discovery in `archive_recovery.py`; it
+  accepts exactly one immediate real directory and rejects missing, ambiguous,
+  symlinked, unsafe, and malformed-date candidates.
 - Updated the bridge, skill phase table, workflow, and pilot documentation.
 
 ## Verification
 
-- `python3 -m unittest discover -s tests/sdd -v` — PASS (57 tests)
+- `python3 -m unittest discover -s tests/sdd -v` — PASS (62 tests)
 - `python3 -m py_compile scripts/sdd_state.py scripts/archive_recovery.py scripts/openspec_archive.py` — PASS
 - `openspec validate --all --strict` — PASS (no active items)
 - GitHub workflow YAML parse with PyYAML — PASS

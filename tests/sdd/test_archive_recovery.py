@@ -111,6 +111,52 @@ class ArchiveRecoveryTests(unittest.TestCase):
     def test_accepts_one_deterministic_archive_commit(self) -> None:
         self.validate()
 
+    def test_discovers_ordinary_change_archive_path(self) -> None:
+        self.assertEqual(
+            RECOVERY.discover_archive_path(self.repo, "demo"),
+            "openspec/changes/archive/2026-11-29-demo",
+        )
+
+    def test_discovers_date_prefixed_change_archive_path(self) -> None:
+        change = "2026-11-29-demo"
+        temporary, repo, _feature, _base, _archive = self.date_prefixed_fixture(
+            change, change
+        )
+        try:
+            self.assertEqual(
+                RECOVERY.discover_archive_path(repo, change),
+                f"openspec/changes/archive/{change}",
+            )
+        finally:
+            temporary.cleanup()
+
+    def test_discovery_rejects_missing_or_ambiguous_archive_directories(self) -> None:
+        with self.assertRaisesRegex(RECOVERY.RecoveryError, "missing"):
+            RECOVERY.discover_archive_path(self.repo, "missing")
+
+        (
+            self.repo / "openspec" / "changes" / "archive" / "2026-11-30-demo"
+        ).mkdir()
+        with self.assertRaisesRegex(RECOVERY.RecoveryError, "ambiguous"):
+            RECOVERY.discover_archive_path(self.repo, "demo")
+
+    def test_discovery_rejects_symlink_archive_directory(self) -> None:
+        archive = self.repo / "openspec" / "changes" / "archive" / "2026-11-29-demo"
+        target = self.repo / "outside"
+        target.mkdir()
+        shutil.rmtree(archive)
+        archive.symlink_to(target, target_is_directory=True)
+
+        with self.assertRaisesRegex(RECOVERY.RecoveryError, "unsafe"):
+            RECOVERY.discover_archive_path(self.repo, "demo")
+
+    def test_discovery_rejects_malformed_archive_date(self) -> None:
+        archive_root = self.repo / "openspec" / "changes" / "archive"
+        (archive_root / "2026-11-29-demo").rename(archive_root / "2026-02-30-demo")
+
+        with self.assertRaisesRegex(RECOVERY.RecoveryError, "invalid date"):
+            RECOVERY.discover_archive_path(self.repo, "demo")
+
     def test_rejects_invalid_or_missing_archive_path_trailer(self) -> None:
         for archive_path in (
             None,

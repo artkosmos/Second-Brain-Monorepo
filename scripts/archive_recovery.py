@@ -20,6 +20,7 @@ class RecoveryError(Exception):
 
 CHANGE_NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?")
 DATE_PREFIX = re.compile(r"(\d{4}-\d{2}-\d{2})-.+")
+ARCHIVE_PREFIX = "openspec/changes/archive/"
 
 
 def expected_archive_name(change: str, archive_date: str | None = None) -> str:
@@ -72,15 +73,39 @@ def commit_trailers(root: Path, commit: str) -> dict[str, list[str]]:
 
 
 def validate_archive_path(change: str, archive_path: str) -> str:
-    prefix = "openspec/changes/archive/"
-    if not archive_path.startswith(prefix):
+    if not archive_path.startswith(ARCHIVE_PREFIX):
         raise RecoveryError("archive path trailer is unsafe or mismatched")
-    archived_name = archive_path.removeprefix(prefix)
+    archived_name = archive_path.removeprefix(ARCHIVE_PREFIX)
     date_prefix = re.fullmatch(r"(\d{4}-\d{2}-\d{2})-.+", archived_name)
     archive_date = date_prefix.group(1) if date_prefix else None
     if archived_name != expected_archive_name(change, archive_date):
         raise RecoveryError("archive path trailer is unsafe or mismatched")
     return archive_path
+
+
+def discover_archive_path(root: Path, change: str) -> str:
+    """Find the one safe, OpenSpec-valid archive directory for ``change``."""
+    archive_root = root / "openspec" / "changes" / "archive"
+    if archive_root.is_symlink() or (
+        archive_root.exists() and not archive_root.is_dir()
+    ):
+        raise RecoveryError("archive root is unsafe")
+    if not archive_root.exists():
+        raise RecoveryError("missing archive directory")
+
+    candidates: list[str] = []
+    for entry in archive_root.iterdir():
+        if entry.name != change and not entry.name.endswith(f"-{change}"):
+            continue
+        if entry.is_symlink() or not entry.is_dir():
+            raise RecoveryError("archive directory is unsafe")
+        candidates.append(validate_archive_path(change, f"{ARCHIVE_PREFIX}{entry.name}"))
+
+    if not candidates:
+        raise RecoveryError("missing archive directory")
+    if len(candidates) != 1:
+        raise RecoveryError("ambiguous archive directory")
+    return candidates[0]
 
 
 def validate_provenance(
