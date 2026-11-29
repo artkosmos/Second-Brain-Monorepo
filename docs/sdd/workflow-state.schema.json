@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SDD workflow state",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "change_id", "stage", "status", "current_role", "gates", "active_task", "retry", "blockers", "pull_request", "archive", "next_action", "created_at", "updated_at"],
+  "properties": {
+    "version": {"const": 1},
+    "change_id": {"type": "string", "minLength": 1},
+    "stage": {"enum": ["discovery", "planning", "implementation_ready", "implementation", "verification", "pr_open", "awaiting_archive", "archived", "cleanup_done"]},
+    "status": {"enum": ["active", "blocked"]},
+    "current_role": {"enum": ["analyst_spec_author", "sdd_orchestrator", "implementer", "task_reviewer", "final_reviewer", "human_owner"]},
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["g1", "g2", "g3", "g4"],
+      "properties": {
+        "g1": {"$ref": "#/$defs/gate"},
+        "g2": {"$ref": "#/$defs/gate"},
+        "g3": {"$ref": "#/$defs/gate"},
+        "g4": {"$ref": "#/$defs/gate"}
+      }
+    },
+    "active_task": {"type": ["string", "null"]},
+    "retry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempts", "max_review_retries"],
+      "properties": {
+        "attempts": {"type": "integer", "minimum": 0},
+        "max_review_retries": {"type": "integer", "minimum": 1}
+      }
+    },
+    "blockers": {"type": "array", "items": {"type": "string"}},
+    "pull_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "head_sha", "merged_sha", "checks_green"],
+      "properties": {
+        "url": {"type": ["string", "null"]},
+        "head_sha": {"type": ["string", "null"]},
+        "merged_sha": {"type": ["string", "null"]},
+        "checks_green": {"type": "boolean"}
+      }
+    },
+    "archive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pr_url", "head_sha", "merged_sha", "status"],
+      "properties": {
+        "pr_url": {"type": ["string", "null"]},
+        "head_sha": {"type": ["string", "null"]},
+        "merged_sha": {"type": ["string", "null"]},
+        "status": {"enum": ["pending", "failed", "open", "merged"]}
+      }
+    },
+    "next_action": {"type": "string"},
+    "created_at": {"type": "string", "format": "date-time"},
+    "updated_at": {"type": "string", "format": "date-time"}
+  },
+  "$defs": {
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "evidence", "updated_at"],
+      "properties": {
+        "status": {"enum": ["pending", "passed", "failed"]},
+        "evidence": {"type": "string"},
+        "updated_at": {"type": "string", "format": "date-time"}
+      }
+    }
+  }
+}

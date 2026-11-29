@@ -1,0 +1,157 @@
+"""End-to-end tests for the local SDD workflow-state command."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "sdd_state.py"
+
+
+class SddStateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.repo = Path(self.temp_dir.name)
+        subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True)
+        (self.repo / ".gitignore").write_text(".sdd/\n", encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def command(self, *args: str, success: bool = True) -> subprocess.CompletedProcess[str]:
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), *args],
+            cwd=self.repo,
+            text=True,
+            capture_output=True,
+        )
+        if success:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0)
+        return result
+
+    def state_path(self, change: str = "demo") -> Path:
+        return self.repo / ".sdd" / change / "workflow-state.yaml"
+
+    def state(self, change: str = "demo") -> dict:
+        return json.loads(self.state_path(change).read_text(encoding="utf-8"))
+
+    def initialize_to_implementation(self) -> None:
+        self.command("init", "demo")
+        self.command("set-gate", "demo", "g1", "passed", "--evidence", "spec validated")
+        self.command("set-gate", "demo", "g2", "passed", "--evidence", "human approved")
+        self.command("transition", "demo", "planning")
+        self.command("transition", "demo", "implementation_ready")
+        self.command("transition", "demo", "implementation")
+
+    def archive_state(self) -> None:
+        self.initialize_to_implementation()
+        self.command("set-gate", "demo", "g3", "passed", "--evidence", "all reviewed")
+        self.command("transition", "demo", "verification")
+        self.command("set-gate", "demo", "g4", "passed", "--evidence", "verification green")
+        self.command("transition", "demo", "pr_open")
+        self.command(
+            "set-pr", "demo", "--url", "https://example.test/pr/1", "--head-sha", "abc", "--merged-sha", "def", "--checks-green"
+        )
+        self.command("transition", "demo", "awaiting_archive")
+        self.command(
+            "set-archive", "demo", "--pr-url", "https://example.test/pr/2", "--merged-sha", "fed", "--status", "merged"
+        )
+        self.command("transition", "demo", "archived")
+
+    def test_init_creates_default_json_yaml_state(self) -> None:
+        self.command("init", "demo")
+        state = self.state()
+        self.assertEqual(state["version"], 1)
+        self.assertEqual(state["change_id"], "demo")
+        self.assertEqual(state["stage"], "discovery")
+        self.assertEqual(state["status"], "active")
+        self.assertEqual(state["retry"], {"attempts": 0, "max_review_retries": 2})
+        self.assertEqual(state["gates"]["g1"]["status"], "pending")
+
+    def test_refuses_state_when_sdd_is_not_ignored(self) -> None:
+        (self.repo / ".gitignore").write_text("", encoding="utf-8")
+        result = self.command("init", "demo", success=False)
+        self.assertIn(".sdd/", result.stderr)
+        self.assertFalse(self.state_path().exists())
+
+    def test_transitions_enforce_order_and_gate_requirements(self) -> None:
+        self.command("init", "demo")
+        self.command("transition", "demo", "implementation_ready", success=False)
+        self.command("transition", "demo", "planning")
+        self.command("transition", "demo", "implementation_ready", success=False)
+        self.command("set-gate", "demo", "g1", "passed", "--evidence", "validated")
+        self.command("set-gate", "demo", "g2", "passed", "--evidence", "approved")
+        self.command("transition", "demo", "implementation_ready")
+        self.command("transition", "demo", "implementation")
+        self.command("set-task", "demo", "task-1")
+        self.command("set-gate", "demo", "g3", "passed", "--evidence", "reviewed")
+        self.command("transition", "demo", "verification", success=False)
+        self.command("set-task", "demo", "")
+        self.command("transition", "demo", "verification")
+        self.command("transition", "demo", "implementation")
+
+    def test_retry_blocks_at_configured_limit(self) -> None:
+        self.command("init", "demo", "--max-review-retries", "2")
+        self.command("retry", "demo")
+        result = self.command("retry", "demo", success=False)
+        state = self.state()
+        self.assertEqual(state["retry"]["attempts"], 2)
+        self.assertEqual(state["status"], "blocked")
+        self.assertIn("retry", result.stderr.lower())
+        self.assertTrue(state["blockers"])
+
+    def test_prepare_handoff_writes_complete_markdown_and_updates_state(self) -> None:
+        self.initialize_to_implementation()
+        self.command("set-task", "demo", "task-2")
+        self.command("set-gate", "demo", "g3", "passed", "--evidence", "task reviewed")
+        self.command("block", "demo", "waiting for decision")
+        self.command(
+            "prepare-handoff",
+            "demo",
+            "--summary",
+            "Implemented parser.",
+            "--next-action",
+            "Resolve decision.",
+        )
+        handoffs = list((self.repo / ".sdd" / "demo" / "handoffs").glob("*.md"))
+        self.assertEqual(len(handoffs), 1)
+        content = handoffs[0].read_text(encoding="utf-8")
+        for text in ("Implemented parser.", "task-2", "task reviewed", "waiting for decision", "Resolve decision."):
+            self.assertIn(text, content)
+        self.assertEqual(self.state()["next_action"], "Resolve decision.")
+
+    def test_archive_transition_requires_merged_feature_and_archive_evidence(self) -> None:
+        self.initialize_to_implementation()
+        self.command("set-gate", "demo", "g3", "passed", "--evidence", "all reviewed")
+        self.command("transition", "demo", "verification")
+        self.command("set-gate", "demo", "g4", "passed", "--evidence", "verification green")
+        self.command("transition", "demo", "pr_open")
+        self.command("transition", "demo", "awaiting_archive", success=False)
+        self.command(
+            "set-pr", "demo", "--url", "https://example.test/pr/1", "--head-sha", "abc", "--merged-sha", "def", "--checks-green"
+        )
+        self.command("transition", "demo", "awaiting_archive")
+        self.command("transition", "demo", "archived", success=False)
+        self.command(
+            "set-archive", "demo", "--pr-url", "https://example.test/pr/2", "--merged-sha", "fed", "--status", "merged"
+        )
+        self.command("transition", "demo", "archived")
+
+    def test_cleanup_requires_matching_shas_and_is_idempotent(self) -> None:
+        self.archive_state()
+        self.command("cleanup", "demo", "--confirm-feature-sha", "bad", "--confirm-archive-sha", "fed", success=False)
+        self.assertTrue(self.state_path().exists())
+        self.command("cleanup", "demo", "--confirm-feature-sha", "def", "--confirm-archive-sha", "fed")
+        self.assertFalse(self.state_path().parent.exists())
+        self.command("cleanup", "demo", "--confirm-feature-sha", "def", "--confirm-archive-sha", "fed")
+
+
+if __name__ == "__main__":
+    unittest.main()
