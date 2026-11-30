@@ -21,7 +21,7 @@ operations:
     guidance:
       - Do not begin before human plan approval and implementation_ready.
       - Implement in a new user-created chat through the project bridge skill.
-      - Mark each significant new or changed unit with `openspec: <change-id> <task-id>`. Leave older markers. Do not copy the spec into code.
+      - Mark each new or changed unit or module with `openspec: <change-id> <task-id>`. Leave older markers. Do not copy the spec into code.
   archive:
     guidance:
       - Archive only after the feature PR is merged and checks are green.
