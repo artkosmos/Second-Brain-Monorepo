@@ -1,13 +1,13 @@
-# Reproducible local SDD pilot
+# Local SDD workflow test
 
-`tests/sdd/test_workflow_pilot.py` is an integration pilot that exercises the
+`tests/sdd/test_workflow.py` is an integration test that exercises the
 installed OpenSpec 2.2 CLI and the local SDD utilities in a fresh temporary Git
 repository. It makes no network calls, does not write to GitHub, and does not
 modify application code or this repository's active OpenSpec state.
 
 ## What it proves
 
-The pilot initializes OpenSpec with `--tools none --no-animation`, creates a
+The workflow test initializes OpenSpec with `--tools none --no-animation`, creates a
 new documentation/tooling change through the CLI, and writes OpenSpec 2.2
 artifacts using the schema's real proposal, spec-delta, and task formats. Its
 delta contains a normative SHALL requirement and a GIVEN/WHEN/THEN scenario.
@@ -50,7 +50,7 @@ and resets retries. Only a fresh final review then passes G4. The test applies
 a new manual block with no active task and asserts that verification-to-PR is
 denied by the distinct blocked-only transition message.
 
-For the main pilot, G3 passes only through the production command's real
+For the main workflow test, G3 passes only through the production command's real
 OpenSpec status/instruction checks and progress ledger. G4 consumes the exact
 production final-review headers, blocker counts, and verification evidence.
 Only then is deterministic fake PR metadata recorded. The test invokes the
@@ -62,7 +62,7 @@ exact feature and archive SHAs. A second cleanup invocation proves idempotency
 and, immediately after that subprocess returns, asserts that both the change
 state and cleanup tombstone are absent.
 
-The unit suite complements the pilot with lifecycle defenses: G3/G4 cannot
+The unit suite complements the workflow test with lifecycle defenses: G3/G4 cannot
 pass outside implementation/verification, direct task work in `pr_open` is
 rejected, and unresolved feedback re-enters implementation with G3/G4
 invalidation while PR metadata remains intact. It also proves that active,
@@ -75,7 +75,7 @@ valid date, without adding a second date prefix.
 
 - `openspec --version` matches `2.2.x`; the test skips only when the executable
   is absent.
-- `openspec validate pilot-docs-tooling --strict` passes before task execution.
+- `openspec validate workflow-test --strict` passes before task execution.
 - Real apply JSON reports the latest source line and `0/2`, `1/2`, then `2/2`
   progress around exact checkbox updates; `openspec list --json` agrees.
 - Production G3 and G4 commands accept the exact local evidence artifacts.
@@ -83,7 +83,7 @@ valid date, without adding a second date prefix.
 
 ## Remaining hosted validation
 
-This is intentionally a local, file-only pilot. It does not claim that a live
+This is intentionally a local, file-only workflow test. It does not claim that a live
 GitHub lifecycle was tested. The remaining hosted validation is the first real
 feature PR, the archive Action, archive PR creation and merge, and guarded
 local cleanup after those real merged SHAs are available.

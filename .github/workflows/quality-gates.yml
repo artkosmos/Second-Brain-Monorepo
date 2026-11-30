@@ -29,7 +29,7 @@ jobs:
           tests/sdd/test_sdd_state.py
           tests/sdd/test_openspec_archive.py
           tests/sdd/test_archive_recovery.py
-          tests/sdd/test_workflow_pilot.py
+          tests/sdd/test_workflow.py
 
   backend-static:
     name: Backend static

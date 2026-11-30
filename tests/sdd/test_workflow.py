@@ -1,4 +1,4 @@
-"""Integration pilot for the real local OpenSpec + SDD workflow."""
+"""Integration test for the real local OpenSpec + SDD workflow."""
 
 from __future__ import annotations
 
@@ -14,56 +14,56 @@ from typing import TypedDict
 ROOT = Path(__file__).resolve().parents[2]
 STATE_SCRIPT = ROOT / "scripts" / "sdd_state.py"
 ARCHIVE_SCRIPT = ROOT / "scripts" / "openspec_archive.py"
-CHANGE = "pilot-docs-tooling"
+CHANGE = "workflow-test"
 FEATURE_SHA = "1" * 40
 ARCHIVE_SHA = "2" * 40
 
 PROPOSAL = """# Proposal
 
 ## Why
-The pilot needs an observable, low-risk workflow capability without changing application code.
+The workflow test needs an observable, low-risk workflow capability without changing application code.
 
 ## What Changes
-- Add a deterministic local documentation checklist for workflow pilots.
+- Add a deterministic local documentation checklist for the workflow test.
 
 ## Capabilities
 
 ### New Capabilities
-- `tooling-pilot`: Provides a deterministic local documentation checklist for workflow pilots.
+- `workflow-test`: Provides a deterministic local documentation checklist for the workflow test.
 
 ### Modified Capabilities
 
 ## Impact
-OpenSpec artifacts and local pilot documentation only; no APIs, dependencies, or application code.
+OpenSpec artifacts and local workflow-test documentation only; no APIs, dependencies, or application code.
 """
 
 SPEC = """# Spec Delta
 
 ## Purpose
-Provide a deterministic local checklist that makes a documentation-only workflow pilot observable and reviewable.
+Provide a deterministic local checklist that makes a documentation-only workflow test observable and reviewable.
 
 ## ADDED Requirements
 
-### Requirement: Local pilot checklist
-The workflow SHALL provide a local documentation checklist for a pilot without requiring application code or hosted-service access.
+### Requirement: Local workflow-test checklist
+The workflow SHALL provide a local documentation checklist for a workflow test without requiring application code or hosted-service access.
 
 #### Scenario: Reviewer reads the checklist
-- **GIVEN** a reviewer opens the pilot artifacts in a local repository
+- **GIVEN** a reviewer opens the workflow-test artifacts in a local repository
 - **WHEN** the reviewer follows the documented checklist
 - **THEN** the reviewer can identify the completed local workflow evidence
 """
 
 TASKS = """# Tasks
 
-## 1. Pilot evidence
+## 1. Workflow test evidence
 
-- [ ] 1.1 Create local pilot artifacts and verify strict OpenSpec validation passes
+- [ ] 1.1 Create local workflow-test artifacts and verify strict OpenSpec validation passes
 - [ ] 1.2 Record task review evidence and verify completed checkbox progress increments
 """
 
 DECISIONS = """# Decision log
 
-- Use a documentation-only capability to keep the pilot low risk and local.
+- Use a documentation-only capability to keep the workflow test low risk and local.
 - Omit design.md because this change has no cross-layer, migration, public-contract, security, or non-obvious trade-off.
 """
 
@@ -98,7 +98,7 @@ class _WorkflowState(TypedDict):
     blockers: list[str]
 
 
-class WorkflowPilotTests(unittest.TestCase):
+class WorkflowTests(unittest.TestCase):
     """Exercise OpenSpec 2.2 and file-only SDD recovery in an isolated repo."""
 
     def setUp(self) -> None:
@@ -223,7 +223,7 @@ print(json.dumps({
             "Implementation report.\n", encoding="utf-8"
         )
         (directory / "diff-evidence.md").write_text(
-            "Diff/evidence: local pilot artifact changes and strict validation.\n",
+            "Diff/evidence: local workflow-test artifact changes and strict validation.\n",
             encoding="utf-8",
         )
         path = directory / "review.md"
@@ -249,7 +249,7 @@ print(json.dumps({
         self.execute(["openspec", "new", "change", CHANGE])
         change_dir = self.repo / "openspec" / "changes" / CHANGE
         (change_dir / "proposal.md").write_text(PROPOSAL, encoding="utf-8")
-        spec_path = change_dir / "specs" / "tooling-pilot" / "spec.md"
+        spec_path = change_dir / "specs" / "workflow-test" / "spec.md"
         spec_path.parent.mkdir(parents=True)
         spec_path.write_text(SPEC, encoding="utf-8")
         (change_dir / "tasks.md").write_text(TASKS, encoding="utf-8")
@@ -480,7 +480,7 @@ print(json.dumps({
             "Critical blockers: 0\n"
             "Important blockers: 0\n"
             "Verification: PASS\n"
-            "Verification evidence: strict validation and pilot lifecycle passed\n",
+            "Verification evidence: strict validation and workflow-test lifecycle passed\n",
             encoding="utf-8",
         )
         self.state_command(
@@ -489,7 +489,7 @@ print(json.dumps({
             "g4",
             "passed",
             "--evidence",
-            "pilot verification green",
+            "workflow-test verification green",
             "--evidence-file",
             str(final_review),
         )
@@ -516,7 +516,7 @@ print(json.dumps({
         self.state_command("transition", CHANGE, "awaiting_archive")
         self.execute([sys.executable, str(ARCHIVE_SCRIPT), "archive", CHANGE])
         self.assertTrue(
-            (self.repo / "openspec" / "specs" / "tooling-pilot" / "spec.md").is_file()
+            (self.repo / "openspec" / "specs" / "workflow-test" / "spec.md").is_file()
         )
         archive_dirs = list(
             (self.repo / "openspec" / "changes" / "archive").glob(f"*-{CHANGE}")
