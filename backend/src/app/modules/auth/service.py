@@ -6,7 +6,7 @@ from pwdlib import PasswordHash
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.security import TokenPayload, add_refresh_token, create_refresh_token
+from app.core.security import TokenPayload, create_refresh_token
 from app.core.settings import Settings
 from app.modules.auth.errors import InvalidCredentials, UserAlreadyExists
 from app.modules.auth.repository import RefreshTokensRepository
@@ -30,7 +30,12 @@ class AuthService:
         hashed_password = _password_hash.hash(password)
         try:
             user = self.users.add(email, hashed_password)
-            refresh_token = add_refresh_token(settings, self.refresh_tokens, user.id)
+            refresh_token = create_refresh_token(
+                TokenPayload(user_id=user.id), settings
+            )
+            self.refresh_tokens.add(
+                refresh_token.jti, user.id, refresh_token.expires_at
+            )
             self.session.commit()
         except IntegrityError as error:
             self.session.rollback()
@@ -39,7 +44,7 @@ class AuthService:
             self.session.rollback()
             raise
 
-        return user.id, refresh_token
+        return user.id, refresh_token.token
 
     def login(self, email: str, password: str, settings: Settings) -> tuple[int, str]:
         user = self.users.get_by_email(email)
@@ -47,13 +52,18 @@ class AuthService:
             raise InvalidCredentials
 
         try:
-            refresh_token = add_refresh_token(settings, self.refresh_tokens, user.id)
+            refresh_token = create_refresh_token(
+                TokenPayload(user_id=user.id), settings
+            )
+            self.refresh_tokens.add(
+                refresh_token.jti, user.id, refresh_token.expires_at
+            )
             self.session.commit()
         except Exception:
             self.session.rollback()
             raise
 
-        return user.id, refresh_token
+        return user.id, refresh_token.token
 
     def refresh(self, user_id: int, old_jti: UUID, settings: Settings) -> str | None:
         try:

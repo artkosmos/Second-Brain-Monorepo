@@ -7,12 +7,8 @@ from uuid import UUID, uuid4
 
 import jwt
 from fastapi import Depends, HTTPException, Request, Response
-from sqlalchemy.orm import Session
 
-from app.core.db import get_session
 from app.core.settings import Settings, SettingsDep
-from app.modules.auth.repository import RefreshTokensRepository
-from app.modules.users.models import UsersORM
 
 
 def _required_cookie(request: Request, name: str) -> str:
@@ -107,18 +103,6 @@ def get_refresh_token_payload_from_cookie(
     return decode_refresh_token(token, settings)
 
 
-def get_current_user(
-    session: Annotated[Session, Depends(get_session)],
-    token_payload: Annotated[TokenPayload, Depends(get_token_payload_from_cookie)],
-) -> UsersORM:
-    user = session.get(UsersORM, token_payload["user_id"])
-
-    if not user:
-        raise HTTPException(status_code=401, detail="User not found")
-
-    return user
-
-
 def create_access_token(data: TokenPayload, settings: Settings) -> str:
     created_at = datetime.now(UTC)
     expires_delta = timedelta(seconds=settings.jwt_access_expiration_time)
@@ -192,17 +176,6 @@ def clear_auth_cookies(response: Response, settings: Settings) -> None:
         httponly=True,
         samesite="lax",
     )
-
-
-def add_refresh_token(
-    settings: Settings,
-    repository: RefreshTokensRepository,
-    user_id: int,
-) -> str:
-    refresh_token = create_refresh_token(TokenPayload(user_id=user_id), settings)
-    repository.add(refresh_token.jti, user_id, refresh_token.expires_at)
-
-    return refresh_token.token
 
 
 type TokenPayloadDep = Annotated[TokenPayload, Depends(get_token_payload_from_cookie)]

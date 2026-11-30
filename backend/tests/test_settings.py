@@ -1,12 +1,18 @@
 # openspec: t03-feature-modules 4.2
+# openspec: t03-feature-modules 5.1
 from typing import Literal, cast
 
 import pytest
 from pydantic import ValidationError
+from pydantic_settings import SettingsConfigDict
 
 from app.core.settings import Settings
 
 type AppEnv = Literal["dev", "test", "staging", "prod"]
+
+
+class _FileFreeSettings(Settings):
+    model_config = SettingsConfigDict(env_file=None, extra="ignore")
 
 
 def _settings(
@@ -20,8 +26,7 @@ def _settings(
         "JWT_COOKIE_SECURE",
         "true" if jwt_cookie_secure else "false",
     )
-    return Settings(
-        _env_file=None,
+    return _FileFreeSettings(
         postgres_host="localhost",
         postgres_port=5433,
         postgres_db="notes",

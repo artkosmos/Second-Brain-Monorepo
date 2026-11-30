@@ -25,7 +25,7 @@
 
 ## 5. Integration check
 
-- [ ] 5.1 Run the backend quality commands together: `uv run --project backend ruff check backend`, `uv run --project backend ruff format --check backend`, `uv run --project backend mypy backend`, and `uv run --project backend pytest -q`. Verify each exits 0.
+- [x] 5.1 Run the backend quality commands together: `uv run --project backend ruff check backend`, `uv run --project backend ruff format --check backend`, `uv run --project backend mypy backend`, and `uv run --project backend pytest -q`. Verify each exits 0.
 
 ## Workflow follow-up
 

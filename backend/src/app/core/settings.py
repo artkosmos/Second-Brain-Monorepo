@@ -1,7 +1,9 @@
 # openspec: t03-feature-modules 2.1
 # openspec: t03-feature-modules 4.1
 # openspec: t03-feature-modules 4.2
+# openspec: t03-feature-modules 5.1
 import os
+from pathlib import Path
 from typing import Annotated, Literal, Self
 from urllib.parse import quote_plus
 
@@ -9,10 +11,15 @@ from fastapi import Depends, Request
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_BACKEND_DIR = Path(__file__).resolve().parents[3]
+_ENV_FILE = _BACKEND_DIR / (
+    ".env.supabase" if os.getenv("DB_TARGET") == "supabase" else ".env"
+)
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env.supabase" if os.getenv("DB_TARGET") == "supabase" else ".env",
+        env_file=_ENV_FILE,
         extra="ignore",
     )
 
