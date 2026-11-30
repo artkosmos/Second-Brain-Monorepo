@@ -159,8 +159,8 @@ YAML dependency. Writes use a temporary file and `os.replace`.
 
 `.sdd/` is local and must be ignored by the repository root `.gitignore`; the
 utility refuses to operate otherwise. Git tracks this workflow document, the
-state JSON Schema, the dependency-free utility, and its tests. It does not
-track state files, handoffs, or sample changes.
+dependency-free utility, and its tests. It does not track state files,
+handoffs, or sample changes.
 
 At the next local session, record archive status as `failed`, `open`, or
 `merged` in local state. Create a remediation branch from `main` only after a

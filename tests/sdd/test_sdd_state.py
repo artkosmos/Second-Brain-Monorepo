@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-import json
 import importlib.util
 import io
+import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
-import os
 from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
-
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "sdd_state.py"
 SPEC = importlib.util.spec_from_file_location("sdd_state", SCRIPT)
@@ -59,6 +58,7 @@ class SddStateTests(unittest.TestCase):
             text=True,
             capture_output=True,
             env=self.environment,
+            check=False,
         )
         if success:
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -394,9 +394,11 @@ class SddStateTests(unittest.TestCase):
             subprocess.CompletedProcess([], 0, json.dumps(complete), ""),
             subprocess.CompletedProcess([], 0, json.dumps(instructions), ""),
         ]
-        with mock.patch.object(SDD_STATE, "run_openspec", side_effect=responses):
-            with self.assertRaisesRegex(SDD_STATE.StateError, "ledger"):
-                SDD_STATE.command_set_gate(args, self.repo)
+        with (
+            mock.patch.object(SDD_STATE, "run_openspec", side_effect=responses),
+            self.assertRaisesRegex(SDD_STATE.StateError, "ledger"),
+        ):
+            SDD_STATE.command_set_gate(args, self.repo)
 
     def test_g3_rejects_non_openspec_2_2_cli(self) -> None:
         self.initialize_to_implementation()
@@ -406,9 +408,11 @@ class SddStateTests(unittest.TestCase):
             evidence="clean ledger", evidence_file=str(progress),
         )
         response = subprocess.CompletedProcess([], 0, "3.0.0\n", "")
-        with mock.patch.object(SDD_STATE, "run_openspec", return_value=response):
-            with self.assertRaisesRegex(SDD_STATE.StateError, "2.2"):
-                SDD_STATE.command_set_gate(args, self.repo)
+        with (
+            mock.patch.object(SDD_STATE, "run_openspec", return_value=response),
+            self.assertRaisesRegex(SDD_STATE.StateError, "2.2"),
+        ):
+            SDD_STATE.command_set_gate(args, self.repo)
 
     def test_g4_requires_exact_final_review_and_verification_evidence(self) -> None:
         self.initialize_to_implementation()
@@ -618,9 +622,13 @@ class SddStateTests(unittest.TestCase):
         args = SDD_STATE.argparse.Namespace(
             change="demo", summary="Completed work.", next_action="Resume work."
         )
-        with mock.patch.object(SDD_STATE, "atomic_write", side_effect=fail_state_write):
-            with self.assertRaisesRegex(SDD_STATE.StateError, "handoff preparation failed"):
-                SDD_STATE.command_prepare_handoff(args, self.repo)
+        with (
+            mock.patch.object(SDD_STATE, "atomic_write", side_effect=fail_state_write),
+            self.assertRaisesRegex(
+                SDD_STATE.StateError, "handoff preparation failed"
+            ),
+        ):
+            SDD_STATE.command_prepare_handoff(args, self.repo)
         self.assertEqual(self.state_path().read_text(encoding="utf-8"), original_state)
         self.assertFalse((self.repo / ".sdd" / "demo" / "handoffs").exists())
 
@@ -758,9 +766,11 @@ class SddStateTests(unittest.TestCase):
         args = SDD_STATE.argparse.Namespace(
             change="demo", confirm_feature_sha="def", confirm_archive_sha="fed"
         )
-        with mock.patch("shutil.rmtree", side_effect=OSError("injected delete failure")):
-            with self.assertRaisesRegex(SDD_STATE.StateError, "cleanup deletion failed"):
-                SDD_STATE.command_cleanup(args, self.repo)
+        with (
+            mock.patch("shutil.rmtree", side_effect=OSError("injected delete failure")),
+            self.assertRaisesRegex(SDD_STATE.StateError, "cleanup deletion failed"),
+        ):
+            SDD_STATE.command_cleanup(args, self.repo)
         tombstone = self.repo / ".sdd" / "demo.cleanup-tombstone"
         self.assertFalse(self.state_path().parent.exists())
         self.assertTrue(tombstone.exists())

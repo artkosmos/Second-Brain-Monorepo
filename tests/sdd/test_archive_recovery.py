@@ -10,7 +10,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "archive_recovery.py"
 SPEC = importlib.util.spec_from_file_location("archive_recovery", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
@@ -56,7 +55,11 @@ class ArchiveRecoveryTests(unittest.TestCase):
 
     def git(self, *args: str, success: bool = True) -> subprocess.CompletedProcess[str]:
         result = subprocess.run(
-            ["git", *args], cwd=self.repo, text=True, capture_output=True
+            ["git", *args],
+            cwd=self.repo,
+            text=True,
+            capture_output=True,
+            check=False,
         )
         if success:
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -75,7 +78,11 @@ class ArchiveRecoveryTests(unittest.TestCase):
 
         def run(*args: str) -> str:
             result = subprocess.run(
-                ["git", *args], cwd=repo, text=True, capture_output=True
+                ["git", *args],
+                cwd=repo,
+                text=True,
+                capture_output=True,
+                check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             return result.stdout.strip()
@@ -271,11 +278,13 @@ class ArchiveRecoveryTests(unittest.TestCase):
             )
 
         for runner in (missing, ambiguous, mismatched):
-            with self.subTest(runner=runner.__name__):
-                with self.assertRaisesRegex(
+            with (
+                self.subTest(runner=runner.__name__),
+                self.assertRaisesRegex(
                     RECOVERY.RecoveryError, "generated archive directory"
-                ):
-                    RECOVERY.require_reproduced_tree(
+                ),
+            ):
+                RECOVERY.require_reproduced_tree(
                         self.repo, "demo", self.base, self.archive,
                         "openspec/changes/archive/2026-11-29-demo", runner,
                         lambda _path: None,

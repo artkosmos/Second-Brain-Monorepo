@@ -13,7 +13,6 @@ from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
 
-
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "openspec_archive.py"
 SPEC = importlib.util.spec_from_file_location("openspec_archive", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
@@ -49,9 +48,11 @@ class ExtractChangeTests(unittest.TestCase):
             "OpenSpec-Change: one\nOpenSpec-Change: two\n",
             "openspec-change: lower-case-marker\n",
         ):
-            with self.subTest(body=body):
-                with self.assertRaises(ARCHIVE.ArchiveError):
-                    ARCHIVE.extract_change(body)
+            with (
+                self.subTest(body=body),
+                self.assertRaises(ARCHIVE.ArchiveError),
+            ):
+                ARCHIVE.extract_change(body)
 
     def test_cli_reports_invalid_marker_without_traceback(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -81,22 +82,26 @@ class ArchiveChangeTests(unittest.TestCase):
         return subprocess.CompletedProcess(args, 0, stdout, "")
 
     def test_rejects_no_matching_active_change(self) -> None:
-        with mock.patch.object(
-            ARCHIVE, "run_openspec",
-            return_value=self.completed([], json.dumps({"changes": []})),
+        with (
+            mock.patch.object(
+                ARCHIVE, "run_openspec",
+                return_value=self.completed([], json.dumps({"changes": []})),
+            ),
+            self.assertRaisesRegex(ARCHIVE.ArchiveError, "matching complete change"),
         ):
-            with self.assertRaisesRegex(ARCHIVE.ArchiveError, "matching complete change"):
-                ARCHIVE.archive_change(self.root, "demo-change")
+            ARCHIVE.archive_change(self.root, "demo-change")
 
     def test_rejects_incomplete_realistic_open_spec_entry(self) -> None:
         change = self.complete_change()
         change.update({"completedTasks": 0, "totalTasks": 1, "status": "in-progress"})
-        with mock.patch.object(
-            ARCHIVE, "run_openspec",
-            return_value=self.completed([], json.dumps({"changes": [change]})),
+        with (
+            mock.patch.object(
+                ARCHIVE, "run_openspec",
+                return_value=self.completed([], json.dumps({"changes": [change]})),
+            ),
+            self.assertRaisesRegex(ARCHIVE.ArchiveError, "matching complete change"),
         ):
-            with self.assertRaisesRegex(ARCHIVE.ArchiveError, "matching complete change"):
-                ARCHIVE.archive_change(self.root, "demo-change")
+            ARCHIVE.archive_change(self.root, "demo-change")
 
     def test_rejects_invalid_top_level_task_counts(self) -> None:
         for completed, total in (
@@ -109,42 +114,52 @@ class ArchiveChangeTests(unittest.TestCase):
                 change = self.complete_change()
                 change["completedTasks"] = completed
                 change["totalTasks"] = total
-                with mock.patch.object(
-                    ARCHIVE, "run_openspec",
-                    return_value=self.completed([], json.dumps({"changes": [change]})),
+                with (
+                    mock.patch.object(
+                        ARCHIVE, "run_openspec",
+                        return_value=self.completed([], json.dumps({"changes": [change]})),
+                    ),
+                    self.assertRaises(ARCHIVE.ArchiveError),
                 ):
-                    with self.assertRaises(ARCHIVE.ArchiveError):
-                        ARCHIVE.archive_change(self.root, "demo-change")
+                    ARCHIVE.archive_change(self.root, "demo-change")
 
     def test_rejects_non_complete_status_even_with_complete_counts(self) -> None:
         change = self.complete_change()
         change["status"] = "no-tasks"
-        with mock.patch.object(
-            ARCHIVE, "run_openspec",
-            return_value=self.completed([], json.dumps({"changes": [change]})),
+        with (
+            mock.patch.object(
+                ARCHIVE, "run_openspec",
+                return_value=self.completed([], json.dumps({"changes": [change]})),
+            ),
+            self.assertRaisesRegex(ARCHIVE.ArchiveError, "matching complete change"),
         ):
-            with self.assertRaisesRegex(ARCHIVE.ArchiveError, "matching complete change"):
-                ARCHIVE.archive_change(self.root, "demo-change")
+            ARCHIVE.archive_change(self.root, "demo-change")
 
     def test_rejects_malformed_list_json_and_list_command_failure(self) -> None:
-        with mock.patch.object(
-            ARCHIVE, "run_openspec", return_value=self.completed([], "not json")
+        with (
+            mock.patch.object(
+                ARCHIVE, "run_openspec", return_value=self.completed([], "not json")
+            ),
+            self.assertRaisesRegex(ARCHIVE.ArchiveError, "invalid JSON"),
         ):
-            with self.assertRaisesRegex(ARCHIVE.ArchiveError, "invalid JSON"):
-                ARCHIVE.archive_change(self.root, "demo-change")
-        with mock.patch.object(
-            ARCHIVE, "run_openspec",
-            return_value=subprocess.CompletedProcess([], 1, "", "boom"),
+            ARCHIVE.archive_change(self.root, "demo-change")
+        with (
+            mock.patch.object(
+                ARCHIVE, "run_openspec",
+                return_value=subprocess.CompletedProcess([], 1, "", "boom"),
+            ),
+            self.assertRaisesRegex(ARCHIVE.ArchiveError, "openspec list failed"),
         ):
-            with self.assertRaisesRegex(ARCHIVE.ArchiveError, "openspec list failed"):
-                ARCHIVE.archive_change(self.root, "demo-change")
+            ARCHIVE.archive_change(self.root, "demo-change")
 
     def test_rejects_missing_openspec_executable_concisely(self) -> None:
-        with mock.patch.object(
-            ARCHIVE.subprocess, "run", side_effect=FileNotFoundError("openspec")
+        with (
+            mock.patch.object(
+                ARCHIVE.subprocess, "run", side_effect=FileNotFoundError("openspec")
+            ),
+            self.assertRaisesRegex(ARCHIVE.ArchiveError, "unavailable"),
         ):
-            with self.assertRaisesRegex(ARCHIVE.ArchiveError, "unavailable"):
-                ARCHIVE.run_openspec(["list", "--json"], self.root)
+            ARCHIVE.run_openspec(["list", "--json"], self.root)
 
     def test_rejects_pre_validation_and_archive_command_failures(self) -> None:
         for failing_command in ("validate", "archive"):
@@ -159,11 +174,13 @@ class ArchiveChangeTests(unittest.TestCase):
                 ]
                 if failing_command == "archive":
                     responses.append(subprocess.CompletedProcess([], 1, "", "archive failed"))
-                with mock.patch.object(ARCHIVE, "run_openspec", side_effect=responses):
-                    with self.assertRaisesRegex(
+                with (
+                    mock.patch.object(ARCHIVE, "run_openspec", side_effect=responses),
+                    self.assertRaisesRegex(
                         ARCHIVE.ArchiveError, f"openspec {failing_command}"
-                    ):
-                        ARCHIVE.archive_change(self.root, "demo-change")
+                    ),
+                ):
+                    ARCHIVE.archive_change(self.root, "demo-change")
 
     def test_rejects_post_validation_failure(self) -> None:
         responses = [
@@ -183,9 +200,11 @@ class ArchiveChangeTests(unittest.TestCase):
             ),
             subprocess.CompletedProcess([], 1, "", "post validation failed"),
         ]
-        with mock.patch.object(ARCHIVE, "run_openspec", side_effect=responses):
-            with self.assertRaisesRegex(ARCHIVE.ArchiveError, "validate --all"):
-                ARCHIVE.archive_change(self.root, "demo-change")
+        with (
+            mock.patch.object(ARCHIVE, "run_openspec", side_effect=responses),
+            self.assertRaisesRegex(ARCHIVE.ArchiveError, "validate --all"),
+        ):
+            ARCHIVE.archive_change(self.root, "demo-change")
 
     def test_rejects_malformed_archive_json_and_unsafe_archive_paths(self) -> None:
         cases = (
@@ -222,9 +241,11 @@ class ArchiveChangeTests(unittest.TestCase):
                     self.completed([], ""),
                     self.completed([], archive_output),
                 ]
-                with mock.patch.object(ARCHIVE, "run_openspec", side_effect=responses):
-                    with self.assertRaisesRegex(ARCHIVE.ArchiveError, message):
-                        ARCHIVE.archive_change(self.root, "demo-change")
+                with (
+                    mock.patch.object(ARCHIVE, "run_openspec", side_effect=responses),
+                    self.assertRaisesRegex(ARCHIVE.ArchiveError, message),
+                ):
+                    ARCHIVE.archive_change(self.root, "demo-change")
 
     def test_accepts_standard_unprefixed_archive_name(self) -> None:
         ARCHIVE.archive_result(
