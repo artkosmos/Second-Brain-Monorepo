@@ -1,7 +1,8 @@
 # openspec: t03-feature-modules 2.2
+# openspec: t03-feature-modules 3.1
 from fastapi import APIRouter
 
-from app.modules.notes.dependencies import RepositoryDep
+from app.modules.notes.dependencies import ServiceDep
 from app.modules.notes.schemas import NoteCreate, NotePatch, NoteResponse, NoteUpdate
 from app.modules.users.dependencies import CurrentUserDep
 
@@ -11,27 +12,27 @@ router = APIRouter(prefix="/notes", tags=["Notes 📒"])
 @router.get("", summary="List all notes")
 async def get_notes(
     user: CurrentUserDep,
-    repository: RepositoryDep,
+    service: ServiceDep,
 ) -> list[NoteResponse]:
-    return [NoteResponse.model_validate(note) for note in repository.get_notes(user.id)]
+    return [NoteResponse.model_validate(note) for note in service.get_notes(user.id)]
 
 
 @router.get("/{note_id}", summary="Get one note by id")
 async def get_note(
     note_id: int,
     user: CurrentUserDep,
-    repository: RepositoryDep,
+    service: ServiceDep,
 ) -> NoteResponse:
-    return NoteResponse.model_validate(repository.get_note_by_id(note_id, user.id))
+    return NoteResponse.model_validate(service.get_note_by_id(note_id, user.id))
 
 
 @router.post("", summary="Create note", status_code=201)
 async def create_note(
     payload: NoteCreate,
     user: CurrentUserDep,
-    repository: RepositoryDep,
+    service: ServiceDep,
 ) -> NoteResponse:
-    added_note = repository.add_note(user.id, payload.to_draft())
+    added_note = service.add_note(user.id, payload.to_draft())
 
     return NoteResponse.model_validate(added_note)
 
@@ -41,10 +42,10 @@ async def update_note(
     note_id: int,
     payload: NoteUpdate,
     user: CurrentUserDep,
-    repository: RepositoryDep,
+    service: ServiceDep,
 ) -> NoteResponse:
     return NoteResponse.model_validate(
-        repository.update_note(user.id, payload.to_update_draft(note_id))
+        service.update_note(user.id, payload.to_update_draft(note_id))
     )
 
 
@@ -53,10 +54,10 @@ async def update_note_partially(
     note_id: int,
     payload: NotePatch,
     user: CurrentUserDep,
-    repository: RepositoryDep,
+    service: ServiceDep,
 ) -> NoteResponse:
     return NoteResponse.model_validate(
-        repository.patch_update_note(user.id, note_id, payload.to_patch_draft())
+        service.patch_update_note(user.id, note_id, payload.to_patch_draft())
     )
 
 
@@ -64,6 +65,6 @@ async def update_note_partially(
 async def delete_note(
     note_id: int,
     user: CurrentUserDep,
-    repository: RepositoryDep,
+    service: ServiceDep,
 ) -> None:
-    repository.delete_note(user.id, note_id)
+    service.delete_note(user.id, note_id)

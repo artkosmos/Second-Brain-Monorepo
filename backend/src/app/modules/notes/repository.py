@@ -1,17 +1,34 @@
 # openspec: t03-feature-modules 2.2
+# openspec: t03-feature-modules 3.1
 from dataclasses import asdict, dataclass
+from typing import Protocol
 
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import or_, select
 
-from app.core.db import SessionDep
 from app.core.errors import catch_storage_error, raise_not_found_note_error
 from app.modules.notes.drafts import NoteDraft, NotePatchDraft, NoteUpdateDraft
 from app.modules.notes.models import NotesORM
 
 
+class NotesRepository(Protocol):
+    def get_notes(self, user_id: int) -> list[NotesORM]: ...
+
+    def get_note_by_id(self, id: int, user_id: int) -> NotesORM: ...
+
+    def add_note(self, user_id: int, draft: NoteDraft) -> NotesORM: ...
+
+    def update_note(self, user_id: int, draft: NoteUpdateDraft) -> NotesORM: ...
+
+    def patch_update_note(
+        self, user_id: int, id: int, draft_fields: NotePatchDraft
+    ) -> NotesORM: ...
+
+    def delete_note(self, user_id: int, id: int) -> None: ...
+
+
 @dataclass
-class NotesRepository:
+class SqlNotesRepository:
     session: Session
 
     def get_notes(self, user_id: int) -> list[NotesORM]:
@@ -33,7 +50,7 @@ class NotesRepository:
         with catch_storage_error():
             note = NotesORM(title=draft.title, content=draft.content, owner_id=user_id)
             self.session.add(note)
-            self.session.commit()
+            self.session.flush()
 
             return note
 
@@ -46,7 +63,7 @@ class NotesRepository:
 
             note.title = draft.title
             note.content = draft.content
-            self.session.commit()
+            self.session.flush()
 
             return note
 
@@ -63,7 +80,7 @@ class NotesRepository:
                 if value is not None and hasattr(note, key):
                     setattr(note, key, value)
 
-            self.session.commit()
+            self.session.flush()
 
             return note
 
@@ -75,7 +92,7 @@ class NotesRepository:
                 raise_not_found_note_error(id)
 
             self.session.delete(note)
-            self.session.commit()
+            self.session.flush()
 
     def find_notes_by_query(self, user_id: int, query: str) -> list[NotesORM] | None:
         search_query = query.strip().lower()
@@ -107,7 +124,3 @@ class NotesRepository:
     #         return None
 
     #     return [note for note in self._notes if note.has_tag(prepared_query)]
-
-
-def get_repository(session: SessionDep) -> NotesRepository:
-    return NotesRepository(session)

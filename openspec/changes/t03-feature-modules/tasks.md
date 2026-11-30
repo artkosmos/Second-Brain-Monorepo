@@ -13,9 +13,9 @@
 
 ## 3. Services and transactions
 
-- [ ] 3.1 Add the notes repository `Protocol`, stop `commit()` inside the notes repository, and commit once in the notes service. The notes router calls the service and does not import ORM models or a session. Verify the existing notes API tests pass and a fake-repository unit test runs without the Postgres fixture.
-- [ ] 3.2 Add the users repository `Protocol` and a users service. The `/user/me` handler calls the service and does not import ORM models. Verify `test_me_returns_current_user` passes.
-- [ ] 3.3 Add auth repository protocols and an auth service. Registration and login commit once after both writes. The auth router does not receive a session and does not call `commit()`. Verify the auth API tests pass, including duplicate email and refresh-token reuse.
+- [x] 3.1 Add the notes repository `Protocol`, stop `commit()` inside the notes repository, and commit once in the notes service. The notes router calls the service and does not import ORM models or a session. Verify the existing notes API tests pass and a fake-repository unit test runs without the Postgres fixture.
+- [x] 3.2 Add the users repository `Protocol` and a users service. The `/user/me` handler calls the service and does not import ORM models. Verify `test_me_returns_current_user` passes.
+- [x] 3.3 Add auth repository protocols and an auth service. Registration and login commit once after both writes. The auth router does not receive a session and does not call `commit()`. Verify the auth API tests pass, including duplicate email and refresh-token reuse.
 
 ## 4. Factory and runtime settings
 

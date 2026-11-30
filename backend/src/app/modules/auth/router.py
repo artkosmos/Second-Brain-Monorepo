@@ -1,53 +1,42 @@
 # openspec: t03-feature-modules 2.2
+# openspec: t03-feature-modules 3.3
 from fastapi import APIRouter, HTTPException, Response
-from pwdlib import PasswordHash
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.sql import select
 
-from app.core.db import SessionDep
-from app.core.errors import catch_storage_error
 from app.core.security import (
     LogoutRefreshTokenDep,
     RefreshTokenPayloadDep,
     TokenPayload,
-    add_refresh_token,
     clear_auth_cookies,
-    create_refresh_token,
     decode_refresh_token,
     set_auth_cookies,
 )
 from app.core.settings import SettingsDep
-from app.modules.auth.dependencies import RefreshTokensRepositoryDep
+from app.modules.auth.dependencies import AuthServiceDep
+from app.modules.auth.errors import InvalidCredentials, UserAlreadyExists
 from app.modules.auth.schemas import LoginRequest, RegistrationRequest
-from app.modules.users.models import UsersORM
 
 router = APIRouter(prefix="/auth", tags=["Auth 🔒"])
-password_hash = PasswordHash.recommended()
 
 
 @router.post("/login", summary="Login")
 async def login(
     payload: LoginRequest,
     settings: SettingsDep,
-    session: SessionDep,
-    repository: RefreshTokensRepositoryDep,
+    service: AuthServiceDep,
     response: Response,
 ) -> None:
-    user = session.scalar(select(UsersORM).where(UsersORM.email == payload.email))
-
-    if not user or not password_hash.verify(
-        payload.password.get_secret_value(), user.hashed_password
-    ):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
-
-    refresh_token = add_refresh_token(settings, repository, user.id)
-
-    with catch_storage_error():
-        session.commit()
+    try:
+        user_id, refresh_token = service.login(
+            payload.email,
+            payload.password.get_secret_value(),
+            settings,
+        )
+    except InvalidCredentials as error:
+        raise HTTPException(status_code=401, detail="Invalid credentials") from error
 
     set_auth_cookies(
         response=response,
-        data=TokenPayload(user_id=user.id),
+        data=TokenPayload(user_id=user_id),
         settings=settings,
         refresh_token=refresh_token,
     )
@@ -57,35 +46,21 @@ async def login(
 async def register(
     payload: RegistrationRequest,
     settings: SettingsDep,
-    session: SessionDep,
-    repository: RefreshTokensRepositoryDep,
+    service: AuthServiceDep,
     response: Response,
 ) -> None:
-    user = session.scalar(select(UsersORM).where(UsersORM.email == payload.email))
-
-    if user:
-        raise HTTPException(status_code=409, detail="User already exists")
-
-    new_user = UsersORM(
-        email=payload.email,
-        hashed_password=password_hash.hash(payload.password.get_secret_value()),
-    )
-    session.add(new_user)
-
-    with catch_storage_error():
-        try:
-            session.flush()
-            refresh_token = add_refresh_token(settings, repository, new_user.id)
-            session.commit()
-        except IntegrityError as error:
-            session.rollback()
-            raise HTTPException(
-                status_code=409, detail="User already exists"
-            ) from error
+    try:
+        user_id, refresh_token = service.register(
+            payload.email,
+            payload.password.get_secret_value(),
+            settings,
+        )
+    except UserAlreadyExists as error:
+        raise HTTPException(status_code=409, detail="User already exists") from error
 
     set_auth_cookies(
         response=response,
-        data=TokenPayload(user_id=new_user.id),
+        data=TokenPayload(user_id=user_id),
         settings=settings,
         refresh_token=refresh_token,
     )
@@ -95,27 +70,22 @@ async def register(
 async def refresh_token(
     settings: SettingsDep,
     response: Response,
-    repository: RefreshTokensRepositoryDep,
+    service: AuthServiceDep,
     token_payload: RefreshTokenPayloadDep,
 ) -> None:
-    data = TokenPayload(user_id=token_payload["user_id"])
-    refresh_token = create_refresh_token(data, settings)
-    rotated = repository.rotate(
-        old_jti=token_payload["jti"],
-        new_jti=refresh_token.jti,
-        user_id=token_payload["user_id"],
-        expires_at=refresh_token.expires_at,
+    refreshed = service.refresh(
+        token_payload["user_id"], token_payload["jti"], settings
     )
 
-    if not rotated:
+    if refreshed is None:
         clear_auth_cookies(response=response, settings=settings)
         raise HTTPException(status_code=401, detail="Invalid token")
 
     set_auth_cookies(
         response=response,
-        data=data,
+        data=TokenPayload(user_id=token_payload["user_id"]),
         settings=settings,
-        refresh_token=refresh_token.token,
+        refresh_token=refreshed,
     )
 
 
@@ -123,7 +93,7 @@ async def refresh_token(
 async def logout(
     settings: SettingsDep,
     response: Response,
-    repository: RefreshTokensRepositoryDep,
+    service: AuthServiceDep,
     refresh_token: LogoutRefreshTokenDep,
 ) -> None:
     if refresh_token is not None:
@@ -133,6 +103,6 @@ async def logout(
             payload = None
 
         if payload is not None:
-            repository.delete(payload["jti"])
+            service.logout(payload["jti"])
 
     clear_auth_cookies(response=response, settings=settings)
