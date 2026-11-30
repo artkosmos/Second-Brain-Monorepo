@@ -100,7 +100,7 @@ class _WorkflowState(TypedDict):
 
 
 class WorkflowTests(unittest.TestCase):
-    """Exercise OpenSpec 2.2 and file-only SDD recovery in an isolated repo."""
+    """Exercise OpenSpec 2.2 and the local SDD lifecycle in an isolated repo."""
 
     def setUp(self) -> None:
         executable = shutil.which("openspec")
@@ -168,42 +168,6 @@ class WorkflowTests(unittest.TestCase):
         review.parent.mkdir(parents=True, exist_ok=True)
         review.write_text(content, encoding="utf-8")
         return review
-
-    def recover_in_fresh_process(self, change: str) -> dict[str, object]:
-        recovery_program = """
-import json
-import re
-import sys
-from pathlib import Path
-
-root = Path(sys.argv[1])
-change = sys.argv[2]
-tasks = (root / "openspec" / "changes" / change / "tasks.md").read_text(encoding="utf-8")
-state = json.loads((root / ".sdd" / change / "workflow-state.yaml").read_text(encoding="utf-8"))
-handoff = max((root / ".sdd" / change / "handoffs").glob("*.md"))
-handoff_text = handoff.read_text(encoding="utf-8")
-checked = re.findall(r"^- \\[x\\] (\\d+\\.\\d+)", tasks, flags=re.MULTILINE | re.IGNORECASE)
-pending = re.findall(r"^- \\[ \\] (\\d+\\.\\d+)", tasks, flags=re.MULTILINE)
-handoff_active = re.search(r"## Active task\\n(.+)", handoff_text).group(1)
-handoff_next_action = re.search(r"## Continuation point\\n(.+)", handoff_text).group(1)
-print(json.dumps({
-    "completed_task_numbers": checked,
-    "pending_task_numbers": pending,
-    "state_active_task": state["active_task"],
-    "handoff_active_task": handoff_active,
-    "selected_active_task": state["active_task"],
-    "stale_handoff_task_ignored": handoff_active != state["active_task"],
-    "handoff_task_is_completed": handoff_active in checked,
-    "state_next_action": state["next_action"],
-    "handoff_next_action": handoff_next_action,
-    "selected_next_action": state["next_action"],
-    "handoff_path": handoff.name,
-}))
-"""
-        result = self.execute(
-            [sys.executable, "-c", recovery_program, str(self.repo), change]
-        )
-        return json.loads(result.stdout)
 
     def task_counts(self) -> tuple[int, int]:
         payload = json.loads(self.execute(["openspec", "list", "--json"]).stdout)
@@ -331,49 +295,6 @@ print(json.dumps({
 
         second_task = "1.2"
         self.state_command("set-task", CHANGE, second_task)
-        self.state_command(
-            "prepare-handoff",
-            CHANGE,
-            "--summary",
-            "Completed task 1.1 after one recorded failed review and a clean review.",
-            "--next-action",
-            "Resume task 1.2 without repeating completed task 1.1.",
-        )
-        state_path = self.repo / ".sdd" / CHANGE / "workflow-state.yaml"
-        stale_handoff_state = json.loads(state_path.read_text(encoding="utf-8"))
-        stale_handoff_state["next_action"] = (
-            "Use updated state continuation after handoff."
-        )
-        state_path.write_text(json.dumps(stale_handoff_state), encoding="utf-8")
-        handoff_path = max((self.repo / ".sdd" / CHANGE / "handoffs").glob("*.md"))
-        stale_handoff = handoff_path.read_text(encoding="utf-8").replace(
-            f"## Active task\n{second_task}",
-            f"## Active task\n{first_task}",
-        )
-        handoff_path.write_text(stale_handoff, encoding="utf-8")
-
-        # The child receives only the repo and change names and reads every recovery file itself.
-        recovered = self.recover_in_fresh_process(CHANGE)
-        self.assertEqual(recovered["state_active_task"], second_task)
-        self.assertEqual(recovered["handoff_active_task"], first_task)
-        self.assertEqual(recovered["selected_active_task"], second_task)
-        self.assertTrue(recovered["stale_handoff_task_ignored"])
-        self.assertEqual(recovered["completed_task_numbers"], ["1.1"])
-        self.assertEqual(recovered["pending_task_numbers"], ["1.2"])
-        self.assertTrue(recovered["handoff_task_is_completed"])
-        self.assertNotEqual(recovered["selected_active_task"], first_task)
-        self.assertEqual(
-            recovered["handoff_next_action"],
-            "Resume task 1.2 without repeating completed task 1.1.",
-        )
-        self.assertEqual(
-            recovered["state_next_action"],
-            "Use updated state continuation after handoff.",
-        )
-        self.assertEqual(
-            recovered["selected_next_action"],
-            "Use updated state continuation after handoff.",
-        )
 
         passed_review = self.write_task_artifacts(
             second_task, "Spec compliance: PASS\nTask quality: APPROVED\n"

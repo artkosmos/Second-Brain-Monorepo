@@ -25,10 +25,8 @@ jobs:
           python3 -m py_compile
           scripts/sdd_state.py
           scripts/openspec_archive.py
-          scripts/archive_recovery.py
           tests/sdd/test_sdd_state.py
           tests/sdd/test_openspec_archive.py
-          tests/sdd/test_archive_recovery.py
           tests/sdd/test_workflow.py
 
   backend-static:
