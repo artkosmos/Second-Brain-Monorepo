@@ -24,8 +24,9 @@ repository root, after confirming `.sdd/` is ignored.
 
 ## Planning and exact gates
 
-Use OpenSpec artifacts for proposal/spec/design/tasks. Create `decision-log.md`
-for material decisions and sources. Strictly validate, then:
+Use OpenSpec artifacts for proposal/spec/design/tasks. Create
+`openspec/changes/<change>/decision-log.md` for material decisions and sources.
+Archive moves that file with the change. Strictly validate, then:
 
 ```bash
 python3 scripts/sdd_state.py init <change>
@@ -68,7 +69,10 @@ For each incomplete task:
 2. Run `set-task`; create `brief.md`, `report.md`, `review.md`, diff/check
    references, and update `.sdd/<change>/superpowers/progress.md`.
 3. Dispatch a fresh implementer, then a fresh task reviewer for both spec and
-   code quality. On a failure, write `review.md` with
+   code quality. The implementer marks each significant new or changed unit
+   with `# openspec: <change> <task-id>` or `// openspec: <change> <task-id>`.
+   Keep older markers. Do not mark every line or paste the spec into code.
+   On a failure, write `review.md` with
    `Review outcome: FAILED` or `Review outcome: CHANGES REQUIRED`, then run
    `retry --task <task-id> --evidence-file <review.md>` and start a fresh
    fix/review cycle.

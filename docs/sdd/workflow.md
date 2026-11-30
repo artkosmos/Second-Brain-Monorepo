@@ -151,6 +151,28 @@ local state. It atomically renames validated state to a deterministic cleanup
 tombstone before recursive deletion; a later cleanup retry finishes deleting
 that tombstone after a deletion failure.
 
+## Code markers
+
+Implementation that belongs to an OpenSpec change marks each significant new
+or changed unit — module, class, function, or test — with one comment. Do not
+mark every line, and do not copy the spec into the comment.
+
+```text
+# openspec: <change-id> <task-id>
+// openspec: <change-id> <task-id>
+```
+
+`<change-id>` is the OpenSpec change name. `<task-id>` is the canonical task
+ID from this workflow, such as `003-add-search-index`. A later change adds its
+own marker and leaves older markers in place.
+
+There is no ID index. To recover the spec and the decisions behind marked
+code, search `<change-id>` in `openspec/changes/<change-id>/` and, after
+archive, in `openspec/changes/archive/`. Read that change's `specs/`,
+`design.md`, and `decision-log.md`. Use `tasks.md` when the task ID matters.
+`openspec/specs/` is the synced current behavior, not the decision record.
+A change with `OpenSpec-Change: none` gets no marker.
+
 ## Local state and tracking
 
 State lives at `.sdd/<change>/workflow-state.yaml`. Despite the `.yaml`

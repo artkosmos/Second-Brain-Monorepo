@@ -24,7 +24,7 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 | Phase | Required action |
 |---|---|
 | Discovery | Default to OpenSpec explore; use brainstorming only for new or ambiguous product/UX work; use grilling only for high-risk, contradictory, migration, public-contract, or auth/security escalation. |
-| Planning | Author proposal/spec/design/tasks; record material decisions and sources in `decision-log.md`; run strict validation before G1; initialize local state and set G1 only in discovery/planning with evidence. |
+| Planning | Author proposal/spec/design/tasks; record material decisions and sources in `openspec/changes/<change>/decision-log.md`; run strict validation before G1; initialize local state and set G1 only in discovery/planning with evidence. |
 | Approval | In planning, set G2 only after explicit human approval, transition to `implementation_ready`, and ask the user to open a new implementation chat. Planning interruption/boundary intentionally uses authoritative OpenSpec artifacts plus state—not a prose handoff, which could become stale competing requirements. |
 | Implementation | Require `implementation_ready` or `implementation`; read state, latest applicable handoff, and every OpenSpec `contextFiles`; follow `bridge.md`. |
 | Verification | Pass G3 only in implementation through real OpenSpec completion checks and the exact `progress.md` ledger format; transition to `verification`; only there may exact final-review verdicts and verification evidence pass G4 before `pr_open`. |
@@ -52,6 +52,10 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
   Never reuse a stale pass after fixes.
 - Do not change/relax the spec, absorb scope, resolve a spec conflict, continue
   blocked work, mutate main during archive failure, or delete `.sdd` early.
+- Before changing behavior in code marked `openspec: <change-id>`, read that
+  change's `specs/`, `design.md`, and `decision-log.md` under
+  `openspec/changes/<change-id>/` or `openspec/changes/archive/`. There is no
+  separate ID index. PRs with `OpenSpec-Change: none` add no marker.
 - Before ending unfinished implementation/review, run `prepare-handoff` with
   branch/commit/diff, completed and active tasks, checks, findings, blockers,
   and one exact next action.
