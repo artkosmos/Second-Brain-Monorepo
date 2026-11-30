@@ -16,10 +16,9 @@ import subprocess
 import sys
 import tempfile
 import unicodedata
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-
 
 STAGES = (
     "discovery", "planning", "implementation_ready", "implementation",
@@ -37,12 +36,15 @@ class StateError(Exception):
 
 
 def now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
 def repo_root() -> Path:
     result = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"], text=True, capture_output=True
+        ["git", "rev-parse", "--show-toplevel"],
+        text=True,
+        capture_output=True,
+        check=False,
     )
     if result.returncode:
         raise StateError("must run inside a git repository")
@@ -55,6 +57,7 @@ def require_ignored(root: Path) -> None:
         cwd=root,
         text=True,
         capture_output=True,
+        check=False,
     )
     if result.returncode:
         raise StateError("refusing state: root .gitignore must ignore .sdd/")

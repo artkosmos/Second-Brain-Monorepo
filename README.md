@@ -95,3 +95,19 @@ pnpm dev
 ```
 
 UI: http://127.0.0.1:3000. Запросы идут на http://localhost:8000.
+
+## OpenSpec
+
+Скилы OpenSpec в `.agents/skills/` ставит сам CLI. Файл `.agents/skills/.openspec-target` называет агента, для которого они установлены, и `openspec update` обновляет скилы по этой привязке.
+
+После обновления пакета `@fission-ai/openspec` из корня репозитория:
+
+```bash
+openspec update
+```
+
+Команда перезаписывает привязанные скилы в `.agents/skills/` и машинную копию в `~/.agents/skills`. В git попадает diff только тех файлов, чей текст изменился.
+
+Тот же номер версии стоит в CI: `quality-gates.yml` и `archive-openspec.yml` ставят `@fission-ai/openspec@2.2.0`. Версию в этих workflow и `openspec update` обновляют вместе.
+
+`openspec update` не меняет `.cursor/skills/openspec-superpowers-sdd`. Этот скил — локальный мост к Superpowers. Его меняют отдельно, если новая версия CLI сменит команды вроде `openspec archive` или `openspec instructions apply`.

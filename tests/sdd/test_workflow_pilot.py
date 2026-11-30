@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-
+from typing import TypedDict
 
 ROOT = Path(__file__).resolve().parents[2]
 STATE_SCRIPT = ROOT / "scripts" / "sdd_state.py"
@@ -69,6 +68,36 @@ DECISIONS = """# Decision log
 """
 
 
+class _ApplyTask(TypedDict):
+    id: str
+    description: str
+    done: bool
+    sourcePath: str
+    line: int
+
+
+class _ApplyProgress(TypedDict):
+    total: int
+    complete: int
+    remaining: int
+
+
+class _ApplyInstructions(TypedDict):
+    tasks: list[_ApplyTask]
+    progress: _ApplyProgress
+
+
+class _WorkflowRetry(TypedDict):
+    attempts: int
+
+
+class _WorkflowState(TypedDict):
+    status: str
+    active_task: str | None
+    retry: _WorkflowRetry
+    blockers: list[str]
+
+
 class WorkflowPilotTests(unittest.TestCase):
     """Exercise OpenSpec 2.2 and file-only SDD recovery in an isolated repo."""
 
@@ -79,7 +108,9 @@ class WorkflowPilotTests(unittest.TestCase):
         version = subprocess.run(
             [executable, "--version"], text=True, capture_output=True, check=True
         ).stdout.strip()
-        self.assertRegex(version, r"^2\.2\.\d+$", f"expected OpenSpec 2.2, got {version!r}")
+        self.assertRegex(
+            version, r"^2\.2\.\d+$", f"expected OpenSpec 2.2, got {version!r}"
+        )
         self.temp_dir = tempfile.TemporaryDirectory()
         self.repo = Path(self.temp_dir.name)
         self.execute(["git", "init", "-q"])
@@ -91,19 +122,25 @@ class WorkflowPilotTests(unittest.TestCase):
     def execute(
         self, command: list[str], *, success: bool = True
     ) -> subprocess.CompletedProcess[str]:
-        result = subprocess.run(command, cwd=self.repo, text=True, capture_output=True)
+        result = subprocess.run(
+            command, cwd=self.repo, text=True, capture_output=True, check=False
+        )
         if success:
             self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
         else:
             self.assertNotEqual(result.returncode, 0, result.stdout)
         return result
 
-    def state(self, change: str) -> dict[str, object]:
+    def state(self, change: str) -> _WorkflowState:
         result = self.execute([sys.executable, str(STATE_SCRIPT), "show", change])
         return json.loads(result.stdout)
 
-    def state_command(self, *arguments: str, success: bool = True) -> subprocess.CompletedProcess[str]:
-        return self.execute([sys.executable, str(STATE_SCRIPT), *arguments], success=success)
+    def state_command(
+        self, *arguments: str, success: bool = True
+    ) -> subprocess.CompletedProcess[str]:
+        return self.execute(
+            [sys.executable, str(STATE_SCRIPT), *arguments], success=success
+        )
 
     def write_review(
         self, change: str, task: str, content: str, filename: str = "review.md"
@@ -158,7 +195,7 @@ print(json.dumps({
         change = next(item for item in payload["changes"] if item["name"] == CHANGE)
         return change["completedTasks"], change["totalTasks"]
 
-    def apply_instructions(self) -> dict[str, object]:
+    def apply_instructions(self) -> _ApplyInstructions:
         return json.loads(
             self.execute(
                 ["openspec", "instructions", "apply", "--change", CHANGE, "--json"]
@@ -186,7 +223,9 @@ print(json.dumps({
         directory = self.repo / ".sdd" / CHANGE / "superpowers" / "tasks" / task
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "brief.md").write_text("OpenSpec task brief.\n", encoding="utf-8")
-        (directory / "report.md").write_text("Implementation report.\n", encoding="utf-8")
+        (directory / "report.md").write_text(
+            "Implementation report.\n", encoding="utf-8"
+        )
         (directory / "diff-evidence.md").write_text(
             "Diff/evidence: local pilot artifact changes and strict validation.\n",
             encoding="utf-8",
@@ -226,8 +265,22 @@ print(json.dumps({
     def prepare_implementation(self, change: str) -> None:
         self.state_command("init", change)
         self.state_command("transition", change, "planning")
-        self.state_command("set-gate", change, "g1", "passed", "--evidence", "strict spec validation passed")
-        self.state_command("set-gate", change, "g2", "passed", "--evidence", "human plan approval recorded")
+        self.state_command(
+            "set-gate",
+            change,
+            "g1",
+            "passed",
+            "--evidence",
+            "strict spec validation passed",
+        )
+        self.state_command(
+            "set-gate",
+            change,
+            "g2",
+            "passed",
+            "--evidence",
+            "human plan approval recorded",
+        )
         self.state_command("transition", change, "implementation_ready")
         self.state_command("transition", change, "implementation")
 
@@ -236,12 +289,14 @@ print(json.dumps({
         self.prepare_implementation(CHANGE)
 
         instructions = self.apply_instructions()
-        self.assertEqual(instructions["progress"], {"total": 2, "complete": 0, "remaining": 2})
-        first_task = (
-            "001-create-local-pilot-artifacts-and-verify-strict-openspec-validation-passes"
+        self.assertEqual(
+            instructions["progress"], {"total": 2, "complete": 0, "remaining": 2}
         )
+        first_task = "001-create-local-pilot-artifacts-and-verify-strict-openspec-validation-passes"
         self.state_command("set-task", CHANGE, first_task)
-        failed_review = self.write_task_artifacts(first_task, "Review outcome: FAILED\n")
+        failed_review = self.write_task_artifacts(
+            first_task, "Review outcome: FAILED\n"
+        )
         self.state_command(
             "retry", CHANGE, "--task", first_task, "--evidence-file", str(failed_review)
         )
@@ -251,12 +306,15 @@ print(json.dumps({
         self.replace_checkbox_from_latest_instructions("1")
         self.assertEqual(self.task_counts(), (1, 2))
         self.state_command(
-            "complete-task", CHANGE, "--task", first_task, "--evidence-file", str(passed_review)
+            "complete-task",
+            CHANGE,
+            "--task",
+            first_task,
+            "--evidence-file",
+            str(passed_review),
         )
 
-        second_task = (
-            "002-record-task-review-evidence-and-verify-completed-checkbox-progress-increments"
-        )
+        second_task = "002-record-task-review-evidence-and-verify-completed-checkbox-progress-increments"
         self.state_command("set-task", CHANGE, second_task)
         self.state_command(
             "prepare-handoff",
@@ -268,7 +326,9 @@ print(json.dumps({
         )
         state_path = self.repo / ".sdd" / CHANGE / "workflow-state.yaml"
         stale_handoff_state = json.loads(state_path.read_text(encoding="utf-8"))
-        stale_handoff_state["next_action"] = "Use updated state continuation after handoff."
+        stale_handoff_state["next_action"] = (
+            "Use updated state continuation after handoff."
+        )
         state_path.write_text(json.dumps(stale_handoff_state), encoding="utf-8")
         handoff_path = max((self.repo / ".sdd" / CHANGE / "handoffs").glob("*.md"))
         stale_handoff = handoff_path.read_text(encoding="utf-8").replace(
@@ -292,10 +352,12 @@ print(json.dumps({
             "Resume task 1.2 without repeating completed task 1.1.",
         )
         self.assertEqual(
-            recovered["state_next_action"], "Use updated state continuation after handoff."
+            recovered["state_next_action"],
+            "Use updated state continuation after handoff.",
         )
         self.assertEqual(
-            recovered["selected_next_action"], "Use updated state continuation after handoff."
+            recovered["selected_next_action"],
+            "Use updated state continuation after handoff.",
         )
 
         passed_review = self.write_task_artifacts(
@@ -304,12 +366,23 @@ print(json.dumps({
         self.replace_checkbox_from_latest_instructions("2")
         self.assertEqual(self.task_counts(), (2, 2))
         self.state_command(
-            "complete-task", CHANGE, "--task", second_task, "--evidence-file", str(passed_review)
+            "complete-task",
+            CHANGE,
+            "--task",
+            second_task,
+            "--evidence-file",
+            str(passed_review),
         )
         progress = self.write_progress([first_task, second_task])
         self.state_command(
-            "set-gate", CHANGE, "g3", "passed", "--evidence",
-            "two tasks reviewed cleanly", "--evidence-file", str(progress),
+            "set-gate",
+            CHANGE,
+            "g3",
+            "passed",
+            "--evidence",
+            "two tasks reviewed cleanly",
+            "--evidence-file",
+            str(progress),
         )
         self.state_command("transition", CHANGE, "verification")
 
@@ -319,35 +392,55 @@ print(json.dumps({
             CHANGE, preparation_task, "Spec compliance: PASS\nTask quality: APPROVED\n"
         )
         self.state_command(
-            "complete-task", CHANGE, "--task", preparation_task,
-            "--evidence-file", str(clean_preparation),
+            "complete-task",
+            CHANGE,
+            "--task",
+            preparation_task,
+            "--evidence-file",
+            str(clean_preparation),
         )
         retry_task = "verification-finding"
         self.state_command("set-task", CHANGE, retry_task)
         first_rejected = self.write_review(
-            CHANGE, retry_task, "Review outcome: CHANGES REQUIRED\n", "failed-attempt-1.md"
+            CHANGE,
+            retry_task,
+            "Review outcome: CHANGES REQUIRED\n",
+            "failed-attempt-1.md",
         )
         self.state_command(
-            "retry", CHANGE, "--task", retry_task, "--evidence-file", str(first_rejected)
+            "retry",
+            CHANGE,
+            "--task",
+            retry_task,
+            "--evidence-file",
+            str(first_rejected),
         )
         second_rejected = self.write_review(
             CHANGE, retry_task, "Review outcome: FAILED\n", "failed-attempt-2.md"
         )
         second_retry = self.state_command(
-            "retry", CHANGE, "--task", retry_task, "--evidence-file", str(second_rejected),
+            "retry",
+            CHANGE,
+            "--task",
+            retry_task,
+            "--evidence-file",
+            str(second_rejected),
             success=False,
         )
         blocked = self.state(CHANGE)
         self.assertEqual(blocked["status"], "blocked")
         self.assertEqual(blocked["retry"]["attempts"], 2)
         self.assertIn(
-            "review retry limit exhausted; human escalation required", blocked["blockers"]
+            "review retry limit exhausted; human escalation required",
+            blocked["blockers"],
         )
         self.assertIn("retry limit exhausted", second_retry.stderr)
         self.assertTrue(first_rejected.is_file())
         self.assertTrue(second_rejected.is_file())
         self.assertNotEqual(first_rejected, second_rejected)
-        task_switch = self.state_command("set-task", CHANGE, "another-task", success=False)
+        task_switch = self.state_command(
+            "set-task", CHANGE, "another-task", success=False
+        )
         self.assertIn("cannot set task while state is blocked", task_switch.stderr)
         self.state_command(
             "prepare-handoff",
@@ -358,17 +451,27 @@ print(json.dumps({
             "Human owner decides how to resume the active task.",
         )
         self.state_command(
-            "unblock", CHANGE, "--next-action", "Resume the existing task after human decision."
+            "unblock",
+            CHANGE,
+            "--next-action",
+            "Resume the existing task after human decision.",
         )
         unblocked = self.state(CHANGE)
         self.assertEqual(unblocked["active_task"], retry_task)
         self.assertEqual(unblocked["retry"]["attempts"], 2)
         passing_resolution = self.write_review(
-            CHANGE, retry_task, "Spec compliance: PASS\nTask quality: APPROVED\n", "resolution.md"
+            CHANGE,
+            retry_task,
+            "Spec compliance: PASS\nTask quality: APPROVED\n",
+            "resolution.md",
         )
         self.state_command(
-            "complete-task", CHANGE, "--task", retry_task,
-            "--evidence-file", str(passing_resolution),
+            "complete-task",
+            CHANGE,
+            "--task",
+            retry_task,
+            "--evidence-file",
+            str(passing_resolution),
         )
         resolved = self.state(CHANGE)
         self.assertIsNone(resolved["active_task"])
@@ -385,38 +488,73 @@ print(json.dumps({
             encoding="utf-8",
         )
         self.state_command(
-            "set-gate", CHANGE, "g4", "passed", "--evidence",
-            "pilot verification green", "--evidence-file", str(final_review),
+            "set-gate",
+            CHANGE,
+            "g4",
+            "passed",
+            "--evidence",
+            "pilot verification green",
+            "--evidence-file",
+            str(final_review),
         )
         self.state_command("block", CHANGE, "manual verification hold")
-        blocked_only = self.state_command("transition", CHANGE, "pr_open", success=False)
+        blocked_only = self.state_command(
+            "transition", CHANGE, "pr_open", success=False
+        )
         self.assertIn("state is blocked before pr_open", blocked_only.stderr)
         self.state_command(
             "unblock", CHANGE, "--next-action", "Proceed to PR after final review."
         )
         self.state_command("transition", CHANGE, "pr_open")
         self.state_command(
-            "set-pr", CHANGE, "--url", "https://example.test/pr/101", "--head-sha", FEATURE_SHA,
-            "--merged-sha", FEATURE_SHA, "--checks-green",
+            "set-pr",
+            CHANGE,
+            "--url",
+            "https://example.test/pr/101",
+            "--head-sha",
+            FEATURE_SHA,
+            "--merged-sha",
+            FEATURE_SHA,
+            "--checks-green",
         )
         self.state_command("transition", CHANGE, "awaiting_archive")
         self.execute([sys.executable, str(ARCHIVE_SCRIPT), "archive", CHANGE])
-        self.assertTrue((self.repo / "openspec" / "specs" / "tooling-pilot" / "spec.md").is_file())
-        archive_dirs = list((self.repo / "openspec" / "changes" / "archive").glob(f"*-{CHANGE}"))
+        self.assertTrue(
+            (self.repo / "openspec" / "specs" / "tooling-pilot" / "spec.md").is_file()
+        )
+        archive_dirs = list(
+            (self.repo / "openspec" / "changes" / "archive").glob(f"*-{CHANGE}")
+        )
         self.assertEqual(len(archive_dirs), 1)
         self.execute(["openspec", "validate", "--all", "--strict"])
         self.state_command(
-            "set-archive", CHANGE, "--pr-url", "https://example.test/pr/102",
-            "--head-sha", ARCHIVE_SHA, "--merged-sha", ARCHIVE_SHA, "--status", "merged",
+            "set-archive",
+            CHANGE,
+            "--pr-url",
+            "https://example.test/pr/102",
+            "--head-sha",
+            ARCHIVE_SHA,
+            "--merged-sha",
+            ARCHIVE_SHA,
+            "--status",
+            "merged",
         )
         self.state_command("transition", CHANGE, "archived")
         self.state_command(
-            "cleanup", CHANGE, "--confirm-feature-sha", FEATURE_SHA,
-            "--confirm-archive-sha", ARCHIVE_SHA,
+            "cleanup",
+            CHANGE,
+            "--confirm-feature-sha",
+            FEATURE_SHA,
+            "--confirm-archive-sha",
+            ARCHIVE_SHA,
         )
         second_cleanup = self.state_command(
-            "cleanup", CHANGE, "--confirm-feature-sha", FEATURE_SHA,
-            "--confirm-archive-sha", ARCHIVE_SHA,
+            "cleanup",
+            CHANGE,
+            "--confirm-feature-sha",
+            FEATURE_SHA,
+            "--confirm-archive-sha",
+            ARCHIVE_SHA,
         )
         self.assertEqual(second_cleanup.returncode, 0)
         self.assertFalse((self.repo / ".sdd" / CHANGE).exists())

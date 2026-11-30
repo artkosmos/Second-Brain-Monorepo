@@ -11,7 +11,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-
 CHANGE_ID = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
 MARKER = "OpenSpec-Change:"
 
