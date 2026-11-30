@@ -97,13 +97,15 @@ jobs:
           printf 'Validating archive preconditions.\n'
 
           checks="$(gh pr checks "$PR_NUMBER" --json name,bucket)"
+          # This job is the PR check named archive, so it cannot be pass yet.
           jq -e '
             . as $checks
-            | ($checks | length > 0 and all(.[]; .bucket == "pass"))
+            | ($checks | map(select(.name != "archive"))) as $others
+            | ($others | length > 0 and all(.[]; .bucket == "pass"))
             and all(
               ["OpenSpec / SDS", "Backend static", "Frontend static"][];
               . as $required
-              | any($checks[]; .name == $required and .bucket == "pass")
+              | any($others[]; .name == $required and .bucket == "pass")
             )
           ' <<<"$checks" >/dev/null
 
