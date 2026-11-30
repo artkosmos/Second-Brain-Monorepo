@@ -26,19 +26,6 @@ task done and progress incremented. It creates real `brief.md`, `report.md`,
 `review.md`, and diff/evidence references under each canonical task directory,
 and maintains the exact machine-checked `progress.md` ledger.
 
-Planning and implementation context separation is simulated by an independent
-Python subprocess and file-only recovery. The parent passes it only the
-temporary repository path and change ID; the child itself reads the versioned
-OpenSpec `tasks.md`, workflow-state JSON/YAML, and latest handoff file, then
-emits structured recovery facts. After task one completes and task two is
-active, the test deliberately makes the handoff stale: it names completed task
-one as active, while workflow state keeps task two active, and its continuation
-point differs from a newer state next action. The child parses both task
-records and both next-action values, reports that the stale handoff task was
-ignored, selects state task two, and selects the newer state next action.
-Checked `1.1` and pending `1.2` facts demonstrate why task one is not
-reselected or resumed.
-
 ## Safety and lifecycle evidence
 
 At verification, starting each preparation/finding task atomically leaves G4
@@ -65,9 +52,7 @@ pass outside implementation/verification, direct task work in `pr_open` is
 rejected, and unresolved feedback re-enters implementation with G3/G4
 invalidation while PR metadata remains intact. It also proves that active,
 blocked, or stale-G4 PR state cannot await archive, and that resolved feedback
-requires fresh G3/G4 before returning to `pr_open`. Archive recovery covers
-both ordinary dated archive names and change IDs that already begin with a
-valid date, without adding a second date prefix.
+requires fresh G3/G4 before returning to `pr_open`.
 
 ## Observed checks
 
