@@ -8,10 +8,10 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool
 
-from config import get_settings
-from db.session import get_session
-from main import app
-from schemas.note import NoteCreate, NoteResponse
+from app.core.db import get_session
+from app.core.settings import get_settings
+from app.main import app
+from app.modules.notes.schemas import NoteCreate, NoteResponse
 from tests.db_url import postgres_url
 
 _jwt_cookie_name = get_settings().jwt_cookie_name

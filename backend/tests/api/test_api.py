@@ -2,7 +2,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from pydantic import TypeAdapter
 
-from schemas.note import NoteCreate, NotePatch, NoteResponse
+from app.modules.notes.schemas import NoteCreate, NotePatch, NoteResponse
 
 
 def test_get_notes(auth_client: TestClient, created_note: NoteResponse) -> None:

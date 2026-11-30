@@ -4,10 +4,10 @@ sync:
 	uv sync
 
 local:
-	uv run python main.py
+	uv run python -m app.main
 
 supabase:
-	DB_TARGET=supabase uv run python main.py
+	DB_TARGET=supabase uv run python -m app.main
 
 migrate-local:
 	uv run alembic upgrade head

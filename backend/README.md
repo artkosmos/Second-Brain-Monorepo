@@ -98,8 +98,6 @@ curl -s -b cookies.txt http://127.0.0.1:8000/notes
 |-------|-----|----------|
 | POST | `/auth/register` | 201 + Set-Cookie |
 | POST | `/auth/login` | 200 + Set-Cookie |
-| GET | `/health` | сервер жив |
-| GET | `/info` | имя и окружение |
 | GET | `/notes` | свои заметки |
 | GET | `/notes/{id}` | одна своя |
 | POST | `/notes` | создать (201), `owner_id` с сервера |
