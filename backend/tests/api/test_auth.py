@@ -1,11 +1,11 @@
 from fastapi.testclient import TestClient
 from httpx2 import Response
 
-from config import get_settings
-from schemas.security import UserResponse
+from app.core.settings import load_settings
+from app.modules.users.schemas import UserResponse
 
-_jwt_cookie_name = get_settings().jwt_cookie_name
-_refresh_cookie_name = get_settings().jwt_refresh_cookie_name
+_jwt_cookie_name = load_settings().jwt_cookie_name
+_refresh_cookie_name = load_settings().jwt_refresh_cookie_name
 
 
 def test_register_sets_cookie(api_client: TestClient) -> None:

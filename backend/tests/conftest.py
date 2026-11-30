@@ -1,11 +1,14 @@
 from pytest_postgresql import factories
 from sqlalchemy import create_engine
 
-from config import get_settings
-from db.models import Base
+import app.modules
+from app.core.db import Base
+from app.core.settings import load_settings
 from tests.db_url import postgres_url
 
-_settings = get_settings()
+_ = app.modules
+
+_settings = load_settings()
 
 
 def _load_schema(

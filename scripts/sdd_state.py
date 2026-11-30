@@ -15,7 +15,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -331,9 +330,16 @@ def require_clean_review(content: str, context: str = "review evidence") -> None
         raise StateError(f"{context} contains a failed verdict")
 
 
-def slug(text: str) -> str:
-    normalized = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-z0-9]+", "-", normalized.lower()).strip("-")
+_TASK_NUMBER = re.compile(r"^(\d+(?:\.\d+)+)\b")
+
+
+def task_number(description: str) -> str:
+    match = _TASK_NUMBER.match(description.strip())
+    if match is None:
+        raise StateError(
+            "task description must start with its tasks.md number, such as 1.1"
+        )
+    return match.group(1)
 
 
 def instruction_tasks(payload: Any) -> list[dict[str, Any]]:
@@ -356,9 +362,13 @@ def instruction_tasks(payload: Any) -> list[dict[str, Any]]:
 
 def canonical_task_ids(tasks: list[dict[str, Any]]) -> list[str]:
     result = []
-    for ordinal, task in enumerate(tasks, start=1):
-        title = re.sub(r"^\s*\d+(?:\.\d+)*\s+", "", task["description"])
-        result.append(f"{ordinal:03d}-{slug(title)}")
+    seen: set[str] = set()
+    for task in tasks:
+        number = task_number(task["description"])
+        if number in seen:
+            raise StateError(f"duplicate task number: {number}")
+        seen.add(number)
+        result.append(number)
     return result
 
 

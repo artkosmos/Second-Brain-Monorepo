@@ -162,8 +162,8 @@ mark every line, and do not copy the spec into the comment.
 // openspec: <change-id> <task-id>
 ```
 
-`<change-id>` is the OpenSpec change name. `<task-id>` is the canonical task
-ID from this workflow, such as `003-add-search-index`. A later change adds its
+`<change-id>` is the OpenSpec change name. `<task-id>` is the task number
+from `tasks.md`, such as `1.1` or `2.2`. A later change adds its
 own marker and leaves older markers in place.
 
 There is no ID index. To recover the spec and the decisions behind marked

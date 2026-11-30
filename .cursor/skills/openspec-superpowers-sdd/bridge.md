@@ -52,14 +52,12 @@ state, then the latest applicable handoff. Apply JSON supplies only
 task/context/progress; never run `openspec-apply-change` as an implementation
 engine. Superpowers `subagent-driven-development` is the sole engine.
 
-The canonical task ID is the zero-padded OpenSpec CLI task ordinal plus the
-normalized task-title slug: `003-add-search-index`. Normalize by lowercasing,
-transliterating or dropping non-alphanumeric characters, collapsing each
-non-alphanumeric run to one `-`, and trimming `-`. Persist this exact ID in
-`active_task` and in `.sdd/<change>/superpowers/tasks/<task-id>/`. If the CLI
-task list, ordinal, title, source path, or artifacts change, stop. Re-evaluate
-OpenSpec requirements and G1/G2; never silently remap a task or evidence
-directory.
+The canonical task ID is the number written at the start of the OpenSpec
+checkbox, such as `1.1` or `2.2`. It is not the CLI list position and it does
+not include the rest of the sentence. Persist this exact ID in `active_task`
+and in `.sdd/<change>/superpowers/tasks/<task-id>/`. If the CLI task list,
+ordinal, title, source path, or artifacts change, stop. Re-evaluate OpenSpec
+requirements and G1/G2; never silently remap a task or evidence directory.
 
 For each incomplete task:
 
@@ -100,11 +98,11 @@ active task or blocked state. Its required evidence file is exactly
 apply task ID and no extra entries:
 
 ```text
-## Task 001-normalized-title
+## Task 1.1
 Completion: COMPLETE
 Spec compliance: PASS
 Task quality: APPROVED
-Evidence: tasks/001-normalized-title/diff-evidence.md
+Evidence: tasks/1.1/diff-evidence.md
 ```
 
 The evidence value must be non-empty and should reference the task's

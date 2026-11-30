@@ -30,7 +30,7 @@ POSTGRES_USER=<user>
 POSTGRES_PASSWORD=<password>
 
 APP_NAME=Notes API
-ENVIRONMENT=development
+APP_ENV=dev
 
 JWT_COOKIE_NAME=access_token
 JWT_REFRESH_COOKIE_NAME=refresh_token
@@ -40,6 +40,8 @@ JWT_ACCESS_EXPIRATION_TIME=900
 JWT_REFRESH_EXPIRATION_TIME=259200
 JWT_COOKIE_SECURE=false
 ```
+
+`APP_ENV` принимает только `dev`, `test`, `staging` или `prod`. Для `prod` нужно `JWT_COOKIE_SECURE=true`.
 
 Для локального HTTP оставь `JWT_COOKIE_SECURE=false`.
 
@@ -54,7 +56,7 @@ POSTGRES_PASSWORD=<password>
 POSTGRES_SSLMODE=require
 
 APP_NAME=Notes API
-ENVIRONMENT=dev
+APP_ENV=dev
 
 JWT_COOKIE_NAME=access_token
 JWT_REFRESH_COOKIE_NAME=refresh_token
@@ -111,3 +113,23 @@ openspec update
 Тот же номер версии стоит в CI: `quality-gates.yml` и `archive-openspec.yml` ставят `@fission-ai/openspec@2.2.0`. Версию в этих workflow и `openspec update` обновляют вместе.
 
 `openspec update` не меняет `.cursor/skills/openspec-superpowers-sdd`. Этот скил — локальный мост к Superpowers. Его меняют отдельно, если новая версия CLI сменит команды вроде `openspec archive` или `openspec instructions apply`.
+
+### Отслеживание процесса задачи
+
+Состояние одной сессии реализации лежит в `.sdd/<change>/workflow-state.yaml`. Файл в формате JSON.
+
+| Поле | Смысл |
+|---|---|
+| `change_id` | Имя изменения OpenSpec, к которому относится файл. |
+| `stage` | Фаза: `discovery`, `planning`, `implementation_ready`, `implementation`, `verification`, `pr_open`, `awaiting_archive`, `archived`. |
+| `status` | `active` — работу можно продолжать. `blocked` — стоп до явного `unblock`. |
+| `active_task` | Номер пункта из `tasks.md`, который сейчас выполняется. `null` — ни один не в работе. |
+| `next_action` | Точный следующий шаг для новой сессии. |
+| `current_role` | Кто ведёт сессию: координатор, автор спеки, ревьюер или `human_owner`. |
+| `gates.g1`–`g4` | Ворота. `passed` — пройдено, `pending` — ещё нет, `failed` — не пройдено. G1 — строгая проверка спеки, G2 — одобрение плана, G3 — все пункты закрыты, G4 — финальное ревью. |
+| `retry` | Сколько раз текущую задачу вернули на доработку, и потолок `max_review_retries`. |
+| `blockers` | История причин остановки. Текущий стоп — это `status: blocked`, не само наличие записей в списке. |
+| `pull_request` | URL и SHA feature PR. Пустые поля значат, что PR ещё нет. |
+| `archive` | PR и SHA архива изменения. Пустые поля значат, что архива ещё нет. |
+
+Дополнительно список задач и галочки ведутся в `openspec/changes/<change>/tasks.md`. Закрытые после ревью пункты реализации — в `.sdd/<change>/superpowers/progress.md`.

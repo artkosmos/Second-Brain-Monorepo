@@ -32,6 +32,10 @@ uv run mypy
 
 Таблицы в `public` на Supabase видны через Data API по anon — не ходи к ним из браузера с anon.
 
+## APP_ENV
+
+`APP_ENV` принимает только `dev`, `test`, `staging` или `prod`. Для `prod` нужно `JWT_COOKIE_SECURE=true`.
+
 ## JWT / cookie
 
 В `.env` и `.env.supabase` (см. `.env.example` / `.env.supabase.example`):
@@ -98,8 +102,6 @@ curl -s -b cookies.txt http://127.0.0.1:8000/notes
 |-------|-----|----------|
 | POST | `/auth/register` | 201 + Set-Cookie |
 | POST | `/auth/login` | 200 + Set-Cookie |
-| GET | `/health` | сервер жив |
-| GET | `/info` | имя и окружение |
 | GET | `/notes` | свои заметки |
 | GET | `/notes/{id}` | одна своя |
 | POST | `/notes` | создать (201), `owner_id` с сервера |
