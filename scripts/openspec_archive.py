@@ -12,33 +12,10 @@ from pathlib import Path
 from typing import Any
 
 CHANGE_ID = re.compile(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
-MARKER = "OpenSpec-Change:"
 
 
 class ArchiveError(Exception):
     """An expected archive command error."""
-
-
-def extract_change(body: str) -> str:
-    """Extract the sole, exact OpenSpec marker from untrusted PR body text."""
-    markers = [
-        line[len(MARKER):].strip()
-        for line in body.splitlines()
-        if line.startswith(MARKER)
-    ]
-    if len(markers) != 1:
-        raise ArchiveError("expected exactly one OpenSpec-Change marker")
-    change = markers[0]
-    if change == "none":
-        return change
-    if (
-        not change
-        or change == "<change-id-or-none>"
-        or any(character.isspace() for character in change)
-        or not CHANGE_ID.fullmatch(change)
-    ):
-        raise ArchiveError("invalid OpenSpec change ID")
-    return change
 
 
 def parse_json(output: str, context: str) -> Any:
@@ -167,20 +144,11 @@ def repo_root() -> Path:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    extract = commands.add_parser("extract-change")
-    extract.add_argument("--body-file", type=Path, required=True)
     archive = commands.add_parser("archive")
     archive.add_argument("change")
     args = parser.parse_args(argv)
     try:
-        if args.command == "extract-change":
-            try:
-                body = args.body_file.read_text(encoding="utf-8")
-            except OSError as error:
-                raise ArchiveError("cannot read PR body file") from error
-            print(extract_change(body))
-        else:
-            archive_change(repo_root(), args.change)
+        archive_change(repo_root(), args.change)
     except ArchiveError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

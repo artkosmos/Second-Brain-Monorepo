@@ -41,12 +41,42 @@ class SddStateTests(unittest.TestCase):
             "elif sys.argv[1:3] == ['instructions', 'apply']:\n"
             " print(json.dumps({'tasks':[{'id':'1','description':'1.1 Test task',"
             "'done':True,'sourcePath':'openspec/changes/demo/tasks.md','line':1}]}))\n"
+            "elif sys.argv[1] == 'validate':\n"
+            " sys.exit(0)\n"
+            "elif sys.argv[1] == 'archive':\n"
+            " from pathlib import Path\n"
+            " change = sys.argv[2]\n"
+            " src = Path('openspec/changes') / change\n"
+            " dest = Path('openspec/changes/archive') / ('2026-11-30-' + change)\n"
+            " dest.parent.mkdir(parents=True, exist_ok=True)\n"
+            " src.rename(dest)\n"
+            " print(json.dumps({'archive': {'change': change,\n"
+            "  'archivedAs': dest.name, 'path': str(dest)}}))\n"
             "else: sys.exit(2)\n",
             encoding="utf-8",
         )
         executable.chmod(0o755)
+        gh = executable.parent / "gh"
+        gh.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            "from pathlib import Path\n"
+            "if sys.argv[1:3] == ['pr', 'create']:\n"
+            " print('https://example.test/pr/archive')\n"
+            " sys.exit(0)\n"
+            "if sys.argv[1:3] != ['pr', 'view']:\n"
+            " sys.exit(2)\n"
+            "views = json.loads(Path('.gh-pr-views.json').read_text(encoding='utf-8'))\n"
+            "print(json.dumps(views[sys.argv[3]]))\n",
+            encoding="utf-8",
+        )
+        gh.chmod(0o755)
         self.environment = dict(os.environ)
         self.environment["PATH"] = f"{executable.parent}:{self.environment['PATH']}"
+        self.environment["GIT_AUTHOR_NAME"] = "SDD Test"
+        self.environment["GIT_AUTHOR_EMAIL"] = "sdd@example.test"
+        self.environment["GIT_COMMITTER_NAME"] = "SDD Test"
+        self.environment["GIT_COMMITTER_EMAIL"] = "sdd@example.test"
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
@@ -128,13 +158,62 @@ class SddStateTests(unittest.TestCase):
         self.pass_g4()
         self.command("transition", "demo", "pr_open")
         self.command(
-            "set-pr", "demo", "--url", "https://example.test/pr/1", "--head-sha", "abc", "--merged-sha", "def", "--checks-green"
+            "set-pr", "demo", "--url", "https://example.test/pr/1", "--head-sha", "abc"
         )
         self.command("transition", "demo", "awaiting_archive")
-        self.command(
-            "set-archive", "demo", "--pr-url", "https://example.test/pr/2", "--merged-sha", "fed", "--status", "merged"
+        self.write_openspec_change(["# Tasks", "", "- [x] 1.1 Done"])
+        (self.repo / "openspec" / "changes" / "demo" / "proposal.md").write_text(
+            "# Proposal\n", encoding="utf-8"
         )
-        self.command("transition", "demo", "archived")
+        self.write_github()
+        self.prepare_git_remote()
+
+    def write_github(
+        self, *, feature_merged: bool = True, archive_merged: bool = True
+    ) -> None:
+        def view(oid: str, merged: bool) -> dict:
+            if not merged:
+                return {"state": "OPEN", "mergedAt": None, "mergeCommit": None}
+            return {
+                "state": "MERGED",
+                "mergedAt": "2026-11-30T00:00:00Z",
+                "mergeCommit": {"oid": oid},
+            }
+
+        (self.repo / ".gh-pr-views.json").write_text(
+            json.dumps({
+                "https://example.test/pr/1": view("def", feature_merged),
+                "https://example.test/pr/2": view("fed", archive_merged),
+            }),
+            encoding="utf-8",
+        )
+
+    def prepare_git_remote(self) -> None:
+        subprocess.run(
+            ["git", "add", ".gitignore"], cwd=self.repo, check=True, env=self.environment
+        )
+        subprocess.run(
+            ["git", "commit", "-qm", "init"], cwd=self.repo, check=True, env=self.environment
+        )
+        bare = self.repo / "origin.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+        subprocess.run(
+            ["git", "remote", "add", "origin", str(bare)], cwd=self.repo, check=True
+        )
+        branch = subprocess.run(
+            ["git", "branch", "--show-current"],
+            cwd=self.repo, text=True, capture_output=True, check=True,
+        ).stdout.strip()
+        subprocess.run(
+            ["git", "push", "-q", "-u", "origin", f"HEAD:refs/heads/{branch}"],
+            cwd=self.repo, check=True, env=self.environment,
+        )
+
+    def write_archive_files(self) -> None:
+        archived = self.repo / "openspec" / "changes" / "archive" / "2026-11-30-demo"
+        archived.mkdir(parents=True)
+        (archived / "proposal.md").write_text("# Proposal\n", encoding="utf-8")
+        (archived / "tasks.md").write_text("- [x] 1.1 Done\n", encoding="utf-8")
 
     def test_init_creates_default_json_yaml_state(self) -> None:
         self.command("init", "demo")
@@ -676,16 +755,28 @@ class SddStateTests(unittest.TestCase):
         self.command("transition", "demo", "verification")
         self.pass_g4()
         self.command("transition", "demo", "pr_open")
-        self.command("transition", "demo", "awaiting_archive", success=False)
+        missing_pr = self.command("transition", "demo", "awaiting_archive", success=False)
+        self.assertIn("feature pull request URL is required", missing_pr.stderr)
         self.command(
-            "set-pr", "demo", "--url", "https://example.test/pr/1", "--head-sha", "abc", "--merged-sha", "def", "--checks-green"
+            "set-pr", "demo", "--url", "https://example.test/pr/1", "--head-sha", "abc"
         )
         self.command("transition", "demo", "awaiting_archive")
-        self.command("transition", "demo", "archived", success=False)
-        self.command(
-            "set-archive", "demo", "--pr-url", "https://example.test/pr/2", "--merged-sha", "fed", "--status", "merged"
+        self.write_openspec_change(["# Tasks", "", "- [x] 1.1 Done"])
+        (self.repo / "openspec" / "changes" / "demo" / "proposal.md").write_text(
+            "# Proposal\n", encoding="utf-8"
         )
-        self.command("transition", "demo", "archived")
+        self.prepare_git_remote()
+        self.write_github(feature_merged=False)
+        not_merged = self.command("archive", "demo", success=False)
+        self.assertIn("pull request is not merged", not_merged.stderr)
+        self.assertEqual(self.state()["stage"], "awaiting_archive")
+        self.assertFalse((self.repo / "openspec" / "changes" / "archive").exists())
+        self.write_github()
+        self.command("archive", "demo")
+        self.assertFalse(self.state_path().parent.exists())
+        self.assertTrue(
+            (self.repo / "openspec" / "changes" / "archive" / "2026-11-30-demo" / "tasks.md").is_file()
+        )
 
     def test_pr_feedback_requires_reentry_and_fresh_gates(self) -> None:
         self.initialize_to_implementation()
@@ -773,26 +864,33 @@ class SddStateTests(unittest.TestCase):
 
     def test_cleanup_requires_matching_shas_and_is_idempotent(self) -> None:
         self.archive_state()
-        self.command("cleanup", "demo", "--confirm-feature-sha", "bad", "--confirm-archive-sha", "fed", success=False)
-        self.assertTrue(self.state_path().exists())
-        self.command("cleanup", "demo", "--confirm-feature-sha", "def", "--confirm-archive-sha", "fed")
+        self.command("archive", "demo")
         self.assertFalse(self.state_path().parent.exists())
-        self.command("cleanup", "demo", "--confirm-feature-sha", "def", "--confirm-archive-sha", "fed")
+        self.command("archive", "demo")
 
     def test_cleanup_recovers_after_rmtree_failure(self) -> None:
         self.archive_state()
-        args = SDD_STATE.argparse.Namespace(
-            change="demo", confirm_feature_sha="def", confirm_archive_sha="fed"
-        )
+        args = SDD_STATE.argparse.Namespace(change="demo")
         with (
+            mock.patch.object(SDD_STATE, "github_pull_request", return_value="def"),
+            mock.patch.object(
+                SDD_STATE, "publish_archive", return_value="https://example.test/pr/archive"
+            ),
             mock.patch("shutil.rmtree", side_effect=OSError("injected delete failure")),
             self.assertRaisesRegex(SDD_STATE.StateError, "cleanup deletion failed"),
         ):
-            SDD_STATE.command_cleanup(args, self.repo)
+            SDD_STATE.command_archive(args, self.repo)
         tombstone = self.repo / ".sdd" / "demo.cleanup-tombstone"
         self.assertFalse(self.state_path().parent.exists())
         self.assertTrue(tombstone.exists())
-        self.command("cleanup", "demo", "--confirm-feature-sha", "def", "--confirm-archive-sha", "fed")
+        recorded = json.loads(
+            (tombstone / "workflow-state.yaml").read_text(encoding="utf-8")
+        )
+        self.assertEqual(recorded["stage"], "archived")
+        self.assertEqual(recorded["pull_request"]["merged_sha"], "def")
+        self.assertEqual(recorded["archive"]["pr_url"], "https://example.test/pr/archive")
+        self.assertEqual(recorded["archive"]["status"], "open")
+        self.command("archive", "demo")
         self.assertFalse(tombstone.exists())
 
 

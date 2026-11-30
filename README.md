@@ -110,7 +110,7 @@ openspec update
 
 Команда перезаписывает привязанные скилы в `.agents/skills/` и машинную копию в `~/.agents/skills`. В git попадает diff только тех файлов, чей текст изменился.
 
-Тот же номер версии стоит в CI: `quality-gates.yml` и `archive-openspec.yml` ставят `@fission-ai/openspec@2.2.0`. Версию в этих workflow и `openspec update` обновляют вместе.
+Тот же номер версии стоит в CI: `quality-gates.yml` ставит `@fission-ai/openspec@2.2.0`. Версию в этом workflow и `openspec update` обновляют вместе.
 
 `openspec update` не меняет `.cursor/skills/openspec-superpowers-sdd`. Этот скил — локальный мост к Superpowers. Его меняют отдельно, если новая версия CLI сменит команды вроде `openspec archive` или `openspec instructions apply`.
 
@@ -129,7 +129,7 @@ openspec update
 | `gates.g1`–`g4` | Ворота. `passed` — пройдено, `pending` — ещё нет, `failed` — не пройдено. G1 — строгая проверка спеки, G2 — одобрение плана, G3 — все пункты закрыты, G4 — финальное ревью. |
 | `retry` | Сколько раз текущую задачу вернули на доработку, и потолок `max_review_retries`. |
 | `blockers` | История причин остановки. Текущий стоп — это `status: blocked`, не само наличие записей в списке. |
-| `pull_request` | URL и SHA feature PR. Пустые поля значат, что PR ещё нет. |
-| `archive` | PR и SHA архива изменения. Пустые поля значат, что архива ещё нет. |
+| `pull_request` | URL и head SHA feature PR. Команда `archive` спрашивает GitHub, влит ли этот URL. |
+| `archive` | URL архивного PR, который создаёт команда `archive` после подтверждённого merge. |
 
 Дополнительно список задач и галочки ведутся в `openspec/changes/<change>/tasks.md`. Закрытые после ревью пункты реализации — в `.sdd/<change>/superpowers/progress.md`.
