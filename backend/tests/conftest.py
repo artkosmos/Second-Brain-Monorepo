@@ -3,12 +3,12 @@ from sqlalchemy import create_engine
 
 import app.modules
 from app.core.db import Base
-from app.core.settings import get_settings
+from app.core.settings import load_settings
 from tests.db_url import postgres_url
 
 _ = app.modules
 
-_settings = get_settings()
+_settings = load_settings()
 
 
 def _load_schema(

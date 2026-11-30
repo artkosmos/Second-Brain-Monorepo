@@ -32,6 +32,10 @@ uv run mypy
 
 Таблицы в `public` на Supabase видны через Data API по anon — не ходи к ним из браузера с anon.
 
+## APP_ENV
+
+`APP_ENV` принимает только `dev`, `test`, `staging` или `prod`. Для `prod` нужно `JWT_COOKIE_SECURE=true`.
+
 ## JWT / cookie
 
 В `.env` и `.env.supabase` (см. `.env.example` / `.env.supabase.example`):

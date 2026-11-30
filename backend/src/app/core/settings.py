@@ -1,10 +1,12 @@
 # openspec: t03-feature-modules 2.1
+# openspec: t03-feature-modules 4.1
+# openspec: t03-feature-modules 4.2
 import os
-from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Literal, Self
 from urllib.parse import quote_plus
 
-from fastapi import Depends
+from fastapi import Depends, Request
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,10 +28,16 @@ class Settings(BaseSettings):
     jwt_refresh_expiration_time: int
     jwt_cookie_name: str
     jwt_refresh_cookie_name: str
+    app_env: Literal["dev", "test", "staging", "prod"]
     jwt_cookie_secure: bool = False
 
     app_name: str = "Notes API"
-    environment: str = "dev"
+
+    @model_validator(mode="after")
+    def _reject_insecure_prod_cookie(self) -> Self:
+        if self.app_env == "prod" and self.jwt_cookie_secure is not True:
+            raise ValueError("JWT_COOKIE_SECURE must be true when APP_ENV is prod")
+        return self
 
     @property
     def database_url(self) -> str:
@@ -46,9 +54,13 @@ class Settings(BaseSettings):
         return url
 
 
-@lru_cache
-def get_settings() -> Settings:
+def load_settings() -> Settings:
     return Settings.model_validate({})
 
 
-type SettingsDep = Annotated[Settings, Depends(get_settings)]
+def read_settings(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+type SettingsDep = Annotated[Settings, Depends(read_settings)]

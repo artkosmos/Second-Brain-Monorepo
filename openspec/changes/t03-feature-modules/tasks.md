@@ -19,9 +19,9 @@
 
 ## 4. Factory and runtime settings
 
-- [ ] 4.1 Replace the import-time app and cached settings with `load_settings()` and `create_app(settings)`. Store settings, engine, and session factory on `app.state`, and read them from dependencies. Tests build their own app from explicit settings and do not monkeypatch `jwt_cookie_secure`. Update the Makefile entrypoint. Verify the existing API tests pass.
-- [ ] 4.2 Accept only `APP_ENV=dev|test|staging|prod`, and reject prod when `JWT_COOKIE_SECURE` is not true with an error that names `JWT_COOKIE_SECURE`. Document `APP_ENV` in `.env.example` and the backend README. Verify tests cover prod failure, prod success, dev with `false`, and `APP_ENV=development` failure.
-- [ ] 4.3 Run `alembic check` in the lifespan only when `APP_ENV=dev`. Test, staging, and prod startup skip it and do not apply migrations. Verify a test spies the check: called for `dev`, not called for `test`, `staging`, or `prod`.
+- [x] 4.1 Replace the import-time app and cached settings with `load_settings()` and `create_app(settings)`. Store settings, engine, and session factory on `app.state`, and read them from dependencies. Tests build their own app from explicit settings and do not monkeypatch `jwt_cookie_secure`. Update the Makefile entrypoint. Verify the existing API tests pass.
+- [x] 4.2 Accept only `APP_ENV=dev|test|staging|prod`, and reject prod when `JWT_COOKIE_SECURE` is not true with an error that names `JWT_COOKIE_SECURE`. Document `APP_ENV` in `.env.example` and the backend README. Verify tests cover prod failure, prod success, dev with `false`, and `APP_ENV=development` failure.
+- [x] 4.3 Run `alembic check` in the lifespan only when `APP_ENV=dev`. Test, staging, and prod startup skip it and do not apply migrations. Verify a test spies the check: called for `dev`, not called for `test`, `staging`, or `prod`.
 
 ## 5. Integration check
 

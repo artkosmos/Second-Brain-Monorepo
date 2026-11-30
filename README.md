@@ -30,7 +30,7 @@ POSTGRES_USER=<user>
 POSTGRES_PASSWORD=<password>
 
 APP_NAME=Notes API
-ENVIRONMENT=development
+APP_ENV=dev
 
 JWT_COOKIE_NAME=access_token
 JWT_REFRESH_COOKIE_NAME=refresh_token
@@ -40,6 +40,8 @@ JWT_ACCESS_EXPIRATION_TIME=900
 JWT_REFRESH_EXPIRATION_TIME=259200
 JWT_COOKIE_SECURE=false
 ```
+
+`APP_ENV` принимает только `dev`, `test`, `staging` или `prod`. Для `prod` нужно `JWT_COOKIE_SECURE=true`.
 
 Для локального HTTP оставь `JWT_COOKIE_SECURE=false`.
 
@@ -54,7 +56,7 @@ POSTGRES_PASSWORD=<password>
 POSTGRES_SSLMODE=require
 
 APP_NAME=Notes API
-ENVIRONMENT=dev
+APP_ENV=dev
 
 JWT_COOKIE_NAME=access_token
 JWT_REFRESH_COOKIE_NAME=refresh_token

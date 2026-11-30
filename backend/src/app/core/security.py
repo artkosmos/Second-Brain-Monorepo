@@ -1,31 +1,52 @@
 # openspec: t03-feature-modules 2.1
+# openspec: t03-feature-modules 4.1
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, TypedDict
 from uuid import UUID, uuid4
 
 import jwt
-from fastapi import Depends, HTTPException, Response
-from fastapi.security import APIKeyCookie
+from fastapi import Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
-from app.core.settings import Settings, SettingsDep, get_settings
+from app.core.settings import Settings, SettingsDep
 from app.modules.auth.repository import RefreshTokensRepository
 from app.modules.users.models import UsersORM
 
-cookie_scheme = APIKeyCookie(name=get_settings().jwt_cookie_name)
-refresh_cookie_scheme = APIKeyCookie(name=get_settings().jwt_refresh_cookie_name)
-logout_refresh_cookie_scheme = APIKeyCookie(
-    name=get_settings().jwt_refresh_cookie_name,
-    auto_error=False,
-)
 
-type AccessTokenDep = Annotated[str, Depends(cookie_scheme)]
-type RefreshTokenDep = Annotated[str, Depends(refresh_cookie_scheme)]
-type LogoutRefreshTokenDep = Annotated[
-    str | None, Depends(logout_refresh_cookie_scheme)
-]
+def _required_cookie(request: Request, name: str) -> str:
+    token = request.cookies.get(name)
+    if not token:
+        raise HTTPException(
+            status_code=401,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "APIKey"},
+        )
+    return token
+
+
+def get_access_token(request: Request) -> str:
+    settings: Settings = request.app.state.settings
+    return _required_cookie(request, settings.jwt_cookie_name)
+
+
+def get_refresh_token(request: Request) -> str:
+    settings: Settings = request.app.state.settings
+    return _required_cookie(request, settings.jwt_refresh_cookie_name)
+
+
+def get_logout_refresh_token(request: Request) -> str | None:
+    settings: Settings = request.app.state.settings
+    token = request.cookies.get(settings.jwt_refresh_cookie_name)
+    if not token:
+        return None
+    return token
+
+
+type AccessTokenDep = Annotated[str, Depends(get_access_token)]
+type RefreshTokenDep = Annotated[str, Depends(get_refresh_token)]
+type LogoutRefreshTokenDep = Annotated[str | None, Depends(get_logout_refresh_token)]
 
 
 class TokenPayload(TypedDict):
