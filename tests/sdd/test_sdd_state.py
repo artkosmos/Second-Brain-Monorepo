@@ -39,7 +39,7 @@ class SddStateTests(unittest.TestCase):
             " print(json.dumps({'changes':[{'name':'demo','status':'complete',"
             "'completedTasks':1,'totalTasks':1}]}))\n"
             "elif sys.argv[1:3] == ['instructions', 'apply']:\n"
-            " print(json.dumps({'tasks':[{'id':'1','description':'Test task',"
+            " print(json.dumps({'tasks':[{'id':'1','description':'1.1 Test task',"
             "'done':True,'sourcePath':'openspec/changes/demo/tasks.md','line':1}]}))\n"
             "else: sys.exit(2)\n",
             encoding="utf-8",
@@ -92,9 +92,9 @@ class SddStateTests(unittest.TestCase):
     def pass_g3(self, evidence: str = "all reviewed") -> None:
         progress = self.gate_file(
             "progress.md",
-            "## Task 001-test-task\nCompletion: COMPLETE\n"
+            "## Task 1.1\nCompletion: COMPLETE\n"
             "Spec compliance: PASS\nTask quality: APPROVED\n"
-            "Evidence: tasks/001-test-task/report.md\n",
+            "Evidence: tasks/1.1/report.md\n",
         )
         self.command(
             "set-gate", "demo", "g3", "passed", "--evidence", evidence,
@@ -349,15 +349,33 @@ class SddStateTests(unittest.TestCase):
                 )
                 self.assertIn("evidence", result.stderr)
 
+    def test_canonical_task_id_is_the_tasks_md_number(self) -> None:
+        self.assertEqual(
+            SDD_STATE.canonical_task_ids([
+                {"description": "1.1 Add package", "sourcePath": "tasks.md", "line": 1},
+                {"description": "2.2 Move modules", "sourcePath": "tasks.md", "line": 4},
+            ]),
+            ["1.1", "2.2"],
+        )
+        with self.assertRaisesRegex(SDD_STATE.StateError, "1.1"):
+            SDD_STATE.canonical_task_ids([
+                {"description": "1.1 First", "sourcePath": "tasks.md", "line": 1},
+                {"description": "1.1 Second", "sourcePath": "tasks.md", "line": 2},
+            ])
+        with self.assertRaisesRegex(SDD_STATE.StateError, "tasks.md number"):
+            SDD_STATE.canonical_task_ids([
+                {"description": "Add package", "sourcePath": "tasks.md", "line": 1},
+            ])
+
     def test_g3_requires_real_complete_openspec_and_clean_progress_ledger(self) -> None:
         self.initialize_to_implementation()
         progress = self.gate_file(
             "progress.md",
-            "## Task 001-create-file\n"
+            "## Task 1.1\n"
             "Completion: COMPLETE\n"
             "Spec compliance: PASS\n"
             "Task quality: APPROVED\n"
-            "Evidence: tasks/001-create-file/report.md\n",
+            "Evidence: tasks/1.1/report.md\n",
         )
         complete = {
             "changes": [{
@@ -367,7 +385,7 @@ class SddStateTests(unittest.TestCase):
         }
         instructions = {
             "tasks": [{
-                "id": "1.1", "description": "Create file", "status": "complete",
+                "id": "1.1", "description": "1.1 Create file", "status": "complete",
                 "sourcePath": "openspec/changes/demo/tasks.md", "line": 3,
             }]
         }

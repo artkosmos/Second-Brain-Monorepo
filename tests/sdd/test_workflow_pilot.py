@@ -167,7 +167,6 @@ checked = re.findall(r"^- \\[x\\] (\\d+\\.\\d+)", tasks, flags=re.MULTILINE | re
 pending = re.findall(r"^- \\[ \\] (\\d+\\.\\d+)", tasks, flags=re.MULTILINE)
 handoff_active = re.search(r"## Active task\\n(.+)", handoff_text).group(1)
 handoff_next_action = re.search(r"## Continuation point\\n(.+)", handoff_text).group(1)
-handoff_task_ordinal = int(handoff_active.split("-", 1)[0])
 print(json.dumps({
     "completed_task_numbers": checked,
     "pending_task_numbers": pending,
@@ -175,10 +174,7 @@ print(json.dumps({
     "handoff_active_task": handoff_active,
     "selected_active_task": state["active_task"],
     "stale_handoff_task_ignored": handoff_active != state["active_task"],
-    "handoff_task_is_completed": (
-        handoff_task_ordinal <= len(checked)
-        and checked[handoff_task_ordinal - 1] in checked
-    ),
+    "handoff_task_is_completed": handoff_active in checked,
     "state_next_action": state["next_action"],
     "handoff_next_action": handoff_next_action,
     "selected_next_action": state["next_action"],
@@ -292,7 +288,7 @@ print(json.dumps({
         self.assertEqual(
             instructions["progress"], {"total": 2, "complete": 0, "remaining": 2}
         )
-        first_task = "001-create-local-pilot-artifacts-and-verify-strict-openspec-validation-passes"
+        first_task = "1.1"
         self.state_command("set-task", CHANGE, first_task)
         failed_review = self.write_task_artifacts(
             first_task, "Review outcome: FAILED\n"
@@ -314,7 +310,7 @@ print(json.dumps({
             str(passed_review),
         )
 
-        second_task = "002-record-task-review-evidence-and-verify-completed-checkbox-progress-increments"
+        second_task = "1.2"
         self.state_command("set-task", CHANGE, second_task)
         self.state_command(
             "prepare-handoff",

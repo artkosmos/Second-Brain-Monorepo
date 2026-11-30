@@ -19,8 +19,8 @@ records this choice.
 The test runs `openspec validate <change> --strict`, then drives the real
 `scripts/sdd_state.py` with subprocesses through G1/G2, planning,
 implementation readiness, and implementation. For every task it calls real
-`openspec instructions apply --change ... --json`, derives the documented
-zero-padded canonical ID, verifies the returned `sourcePath`, line, unchecked
+`openspec instructions apply --change ... --json`, derives the canonical ID
+from the checkbox number in `tasks.md`, such as `1.1`, verifies the returned `sourcePath`, line, unchecked
 text, and then edits only that checkbox. A second apply call must report the
 task done and progress incremented. It creates real `brief.md`, `report.md`,
 `review.md`, and diff/evidence references under each canonical task directory,
