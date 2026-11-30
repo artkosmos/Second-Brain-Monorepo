@@ -488,7 +488,7 @@ def allowed_transition(state: dict[str, Any], target: str) -> None:
         ("implementation_ready", "implementation"), ("implementation", "verification"),
         ("verification", "implementation"), ("verification", "pr_open"),
         ("pr_open", "implementation"),
-        ("pr_open", "awaiting_archive"), ("awaiting_archive", "archived"),
+        ("pr_open", "awaiting_archive"),
     }
     if (current, target) not in pairs:
         raise StateError(f"illegal transition: {current} -> {target}")
@@ -517,12 +517,8 @@ def allowed_transition(state: dict[str, Any], target: str) -> None:
             raise StateError("state is blocked before awaiting_archive")
         if gates["g4"]["status"] != "passed":
             raise StateError("fresh G4 must pass before awaiting_archive")
-        if not pr["merged_sha"] or not pr["checks_green"]:
-            raise StateError("merged feature SHA and green checks are required")
-    elif (current, target) == ("awaiting_archive", "archived"):
-        archive = state["archive"]
-        if archive["status"] != "merged" or not archive["merged_sha"]:
-            raise StateError("merged archive PR SHA is required")
+        if not pr["url"]:
+            raise StateError("feature pull request URL is required")
 
 
 def command_init(args: argparse.Namespace, root: Path) -> None:
@@ -752,7 +748,113 @@ def command_prepare_handoff(args: argparse.Namespace, root: Path) -> None:
         raise StateError("handoff preparation failed") from error
 
 
-def command_cleanup(args: argparse.Namespace, root: Path) -> None:
+def github_pull_request(url: str) -> str:
+    """Return the merge commit from GitHub. A missing merge is an error."""
+    if not url:
+        raise StateError("pull request URL is required")
+    try:
+        result = subprocess.run(
+            ["gh", "pr", "view", url, "--json", "state,mergedAt,mergeCommit"],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except OSError as error:
+        raise StateError("gh executable unavailable") from error
+    if result.returncode:
+        raise StateError("cannot read pull request from GitHub")
+    try:
+        payload = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise StateError("gh returned invalid pull request JSON") from error
+    merge_commit = payload.get("mergeCommit")
+    merged_sha = merge_commit.get("oid") if isinstance(merge_commit, dict) else None
+    if payload.get("state") != "MERGED" or not payload.get("mergedAt") or not merged_sha:
+        raise StateError("pull request is not merged")
+    return merged_sha
+
+
+def git_command(root: Path, *args: str) -> str:
+    try:
+        result = subprocess.run(
+            ["git", *args],
+            cwd=root,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except OSError as error:
+        raise StateError("git executable unavailable") from error
+    if result.returncode:
+        detail = result.stderr.strip() or result.stdout.strip()
+        suffix = f": {detail}" if detail else ""
+        raise StateError(f"git {' '.join(args)} failed{suffix}")
+    return result.stdout.strip()
+
+
+def publish_archive(root: Path, change: str, feature_sha: str) -> str:
+    """Move the change into the archive, commit it, and open the archive PR."""
+    git_command(root, "rev-parse", "--verify", "HEAD")
+    base = git_command(root, "rev-parse", "--abbrev-ref", "HEAD")
+    branch = f"openspec/archive-{change}-{feature_sha[:12]}"
+    git_command(root, "switch", "-c", branch)
+    script = Path(__file__).resolve().parent / "openspec_archive.py"
+    try:
+        archived = subprocess.run(
+            [sys.executable, str(script), "archive", change],
+            cwd=root,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except OSError as error:
+        raise StateError("archive command unavailable") from error
+    if archived.returncode:
+        detail = archived.stderr.strip() or archived.stdout.strip()
+        suffix = f": {detail}" if detail else ""
+        raise StateError(f"archive command failed{suffix}")
+    git_command(root, "add", "openspec")
+    quiet = subprocess.run(
+        ["git", "diff", "--cached", "--quiet"],
+        cwd=root,
+        check=False,
+    )
+    if quiet.returncode == 0:
+        raise StateError("archive command produced no staged OpenSpec changes")
+    git_command(
+        root,
+        "commit",
+        "-m",
+        f"chore(openspec): archive {change} ({feature_sha[:12]})",
+        "-m",
+        f"OpenSpec-Change: {change}",
+        "-m",
+        f"Feature-Merge-SHA: {feature_sha}",
+    )
+    git_command(root, "push", "-u", "origin", "HEAD")
+    try:
+        created = subprocess.run(
+            [
+                "gh", "pr", "create", "--base", base, "--head", branch,
+                "--title", f"chore(openspec): archive {change}",
+                "--body", f"Archives `{change}` after its feature pull request merged.\n",
+            ],
+            cwd=root,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except OSError as error:
+        raise StateError("gh executable unavailable") from error
+    if created.returncode:
+        raise StateError("cannot create archive pull request")
+    url = created.stdout.strip()
+    if not url:
+        raise StateError("gh did not return an archive pull request URL")
+    return url
+
+
+def command_archive(args: argparse.Namespace, root: Path) -> None:
     directory = change_path(root, args.change)
     tombstone = cleanup_tombstone(root, args.change)
     if tombstone.exists():
@@ -762,21 +864,32 @@ def command_cleanup(args: argparse.Namespace, root: Path) -> None:
         return
     if not directory.exists():
         return
-    _, state = load_state(root, args.change)
-    archive = state["archive"]
-    if state["stage"] != "archived":
-        raise StateError("cleanup requires archived stage")
-    if archive["status"] != "merged" or not archive["merged_sha"]:
-        raise StateError("cleanup requires merged archive evidence")
-    if state["pull_request"]["merged_sha"] != args.confirm_feature_sha:
-        raise StateError("feature SHA confirmation does not match")
-    if archive["merged_sha"] != args.confirm_archive_sha:
-        raise StateError("archive SHA confirmation does not match")
+    path, state = load_state(root, args.change)
+    if state["status"] == "blocked" or state["active_task"] is not None:
+        raise StateError("archive requires an idle active change")
+    if state["stage"] not in ("pr_open", "awaiting_archive", "archived"):
+        raise StateError("archive requires the feature pull request stage")
+    if state["gates"]["g4"]["status"] != "passed":
+        raise StateError("fresh G4 must pass before archive")
+    feature_url = state["pull_request"]["url"]
+    if not feature_url:
+        raise StateError("feature pull request URL is required")
+    feature_sha = github_pull_request(feature_url)
+    archive_url = publish_archive(root, args.change, feature_sha)
+    state["stage"] = "archived"
+    state["pull_request"]["merged_sha"] = feature_sha
+    state["archive"]["pr_url"] = archive_url
+    state["archive"]["status"] = "open"
+    save_state(path, state)
     try:
         os.replace(directory, tombstone)
     except OSError as error:
         raise StateError("cleanup preparation failed") from error
     remove_tombstone(tombstone)
+
+
+def command_cleanup(args: argparse.Namespace, root: Path) -> None:
+    command_archive(args, root)
 
 
 def remove_tombstone(tombstone: Path) -> None:
@@ -839,10 +952,10 @@ def parser() -> argparse.ArgumentParser:
     handoff.add_argument("change")
     handoff.add_argument("--summary", required=True)
     handoff.add_argument("--next-action", required=True)
+    archive = commands.add_parser("archive")
+    archive.add_argument("change")
     cleanup = commands.add_parser("cleanup")
     cleanup.add_argument("change")
-    cleanup.add_argument("--confirm-feature-sha", required=True)
-    cleanup.add_argument("--confirm-archive-sha", required=True)
     return result
 
 

@@ -53,14 +53,12 @@ denied by the distinct blocked-only transition message.
 For the main workflow test, G3 passes only through the production command's real
 OpenSpec status/instruction checks and progress ledger. G4 consumes the exact
 production final-review headers, blocker counts, and verification evidence.
-Only then is deterministic fake PR metadata recorded. The test invokes the
-real `scripts/openspec_archive.py archive`
-command, verifies the canonical specification and dated archive directory,
-and reruns `openspec validate --all --strict`. It records deterministic fake
-archive metadata, transitions to archived, then runs guarded cleanup with the
-exact feature and archive SHAs. A second cleanup invocation proves idempotency
-and, immediately after that subprocess returns, asserts that both the change
-state and cleanup tombstone are absent.
+Only then is deterministic fake PR metadata recorded. `archive` asks a fake
+`gh` whether the feature PR is merged. When it is, the command runs the real
+`scripts/openspec_archive.py archive`, opens the archive PR, and deletes local
+state. A second invocation proves idempotency and, immediately after that
+subprocess returns, asserts that both the change state and cleanup tombstone
+are absent.
 
 The unit suite complements the workflow test with lifecycle defenses: G3/G4 cannot
 pass outside implementation/verification, direct task work in `pr_open` is
@@ -85,5 +83,5 @@ valid date, without adding a second date prefix.
 
 This is intentionally a local, file-only workflow test. It does not claim that a live
 GitHub lifecycle was tested. The remaining hosted validation is the first real
-feature PR, the archive Action, archive PR creation and merge, and guarded
-local cleanup after those real merged SHAs are available.
+feature PR. Archive PR creation is a manual `archive` command, not a GitHub
+Action.

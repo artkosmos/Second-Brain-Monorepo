@@ -29,8 +29,7 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 | Implementation | Require `implementation_ready` or `implementation`; read state, latest applicable handoff, and every OpenSpec `contextFiles`; follow `bridge.md`. |
 | Verification | Pass G3 only in implementation through real OpenSpec completion checks and the exact `progress.md` ledger format; transition to `verification`; only there may exact final-review verdicts and verification evidence pass G4 before `pr_open`. |
 | PR feedback | Preserve PR metadata/history; unresolved feedback transitions `pr_open -> implementation`, invalidating G3/G4. Run the normal task/review/retry/checkbox/evidence loop, then fresh G3, verification, fresh G4, and return to `pr_open`. |
-| Archive | Preserve `.sdd/<change>` through PR feedback. Only with no active task/block, fresh passed G4, merged feature SHA, and green checks may `pr_open` transition to `awaiting_archive`; deterministic CI owns archive creation. |
-| Cleanup | Use guarded cleanup only after archive PR merge and exact SHA confirmation. |
+| Archive | Preserve `.sdd/<change>` through PR feedback. CI does not create archive branches or archive PRs. After the feature PR is merged, run `python3 scripts/sdd_state.py archive <change>`. |
 
 ## Non-negotiable rules
 
@@ -67,7 +66,7 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 - Starting another task without `set-task`, or failing to call `retry` after a
   failed review.
 - Calling G3 from a green aggregate check without per-task evidence.
-- Auto-resolving archive conflicts or using cleanup before both merged SHAs.
+- Auto-resolving archive conflicts or archiving before GitHub shows the feature PR merged.
 
 Read [bridge.md](bridge.md) before implementation, resume, review, handoff, or
 archive actions.

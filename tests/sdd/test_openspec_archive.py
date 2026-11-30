@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import importlib.util
-import io
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import mock
 
@@ -27,43 +25,6 @@ OPENSPEC_2_2_COMPLETE_FIXTURE = {
     "lastModified": "2026-11-29T15:52:13.846Z",
     "status": "complete",
 }
-
-
-class ExtractChangeTests(unittest.TestCase):
-    def test_extracts_a_valid_marker(self) -> None:
-        self.assertEqual(
-            ARCHIVE.extract_change("Title\nOpenSpec-Change: useful-change-2\n"),
-            "useful-change-2",
-        )
-
-    def test_allows_none(self) -> None:
-        self.assertEqual(ARCHIVE.extract_change("OpenSpec-Change: none\n"), "none")
-
-    def test_rejects_missing_placeholder_invalid_and_duplicate_markers(self) -> None:
-        for body in (
-            "",
-            "OpenSpec-Change: <change-id-or-none>\n",
-            "OpenSpec-Change: has space\n",
-            "OpenSpec-Change: ../escape\n",
-            "OpenSpec-Change: one\nOpenSpec-Change: two\n",
-            "openspec-change: lower-case-marker\n",
-        ):
-            with (
-                self.subTest(body=body),
-                self.assertRaises(ARCHIVE.ArchiveError),
-            ):
-                ARCHIVE.extract_change(body)
-
-    def test_cli_reports_invalid_marker_without_traceback(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            body = Path(temporary) / "body.md"
-            body.write_text("OpenSpec-Change: ../unsafe\n", encoding="utf-8")
-            stderr = io.StringIO()
-            with redirect_stderr(stderr):
-                result = ARCHIVE.main(["extract-change", "--body-file", str(body)])
-        self.assertEqual(result, 1)
-        self.assertIn("error: invalid OpenSpec change ID", stderr.getvalue())
-        self.assertNotIn("Traceback", stderr.getvalue())
 
 
 class ArchiveChangeTests(unittest.TestCase):

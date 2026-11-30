@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -138,9 +139,27 @@ class WorkflowTests(unittest.TestCase):
     def state_command(
         self, *arguments: str, success: bool = True
     ) -> subprocess.CompletedProcess[str]:
-        return self.execute(
-            [sys.executable, str(STATE_SCRIPT), *arguments], success=success
+        environment = os.environ.copy()
+        environment.setdefault("GIT_AUTHOR_NAME", "SDD Test")
+        environment.setdefault("GIT_AUTHOR_EMAIL", "sdd@example.test")
+        environment.setdefault("GIT_COMMITTER_NAME", "SDD Test")
+        environment.setdefault("GIT_COMMITTER_EMAIL", "sdd@example.test")
+        fake_bin = self.repo / "bin"
+        if fake_bin.is_dir():
+            environment["PATH"] = f"{fake_bin}:{environment['PATH']}"
+        result = subprocess.run(
+            [sys.executable, str(STATE_SCRIPT), *arguments],
+            cwd=self.repo,
+            text=True,
+            capture_output=True,
+            env=environment,
+            check=False,
         )
+        if success:
+            self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        else:
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+        return result
 
     def write_review(
         self, change: str, task: str, content: str, filename: str = "review.md"
@@ -514,7 +533,46 @@ print(json.dumps({
             "--checks-green",
         )
         self.state_command("transition", CHANGE, "awaiting_archive")
-        self.execute([sys.executable, str(ARCHIVE_SCRIPT), "archive", CHANGE])
+        identity = os.environ.copy()
+        identity.update({
+            "GIT_AUTHOR_NAME": "SDD Test",
+            "GIT_AUTHOR_EMAIL": "sdd@example.test",
+            "GIT_COMMITTER_NAME": "SDD Test",
+            "GIT_COMMITTER_EMAIL": "sdd@example.test",
+        })
+        self.execute(["git", "add", ".gitignore"])
+        subprocess.run(
+            ["git", "commit", "-qm", "init"], cwd=self.repo, check=True, env=identity
+        )
+        bare = self.repo / "origin.git"
+        self.execute(["git", "init", "-q", "--bare", str(bare)])
+        self.execute(["git", "remote", "add", "origin", str(bare)])
+        self.execute(["git", "push", "-q", "-u", "origin", "HEAD"])
+        fake_bin = self.repo / "bin"
+        fake_bin.mkdir()
+        (fake_bin / "gh").write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            "from pathlib import Path\n"
+            "if sys.argv[1:3] == ['pr', 'create']:\n"
+            " print('https://example.test/pr/102')\n"
+            " raise SystemExit\n"
+            "views = json.loads(Path('.gh-pr-views.json').read_text(encoding='utf-8'))\n"
+            "print(json.dumps(views[sys.argv[3]]))\n",
+            encoding="utf-8",
+        )
+        (fake_bin / "gh").chmod(0o755)
+        (self.repo / ".gh-pr-views.json").write_text(
+            json.dumps({
+                "https://example.test/pr/101": {
+                    "state": "MERGED",
+                    "mergedAt": "2026-11-30T00:00:00Z",
+                    "mergeCommit": {"oid": FEATURE_SHA},
+                },
+            }),
+            encoding="utf-8",
+        )
+        self.state_command("archive", CHANGE)
         self.assertTrue(
             (self.repo / "openspec" / "specs" / "workflow-test" / "spec.md").is_file()
         )
@@ -523,35 +581,7 @@ print(json.dumps({
         )
         self.assertEqual(len(archive_dirs), 1)
         self.execute(["openspec", "validate", "--all", "--strict"])
-        self.state_command(
-            "set-archive",
-            CHANGE,
-            "--pr-url",
-            "https://example.test/pr/102",
-            "--head-sha",
-            ARCHIVE_SHA,
-            "--merged-sha",
-            ARCHIVE_SHA,
-            "--status",
-            "merged",
-        )
-        self.state_command("transition", CHANGE, "archived")
-        self.state_command(
-            "cleanup",
-            CHANGE,
-            "--confirm-feature-sha",
-            FEATURE_SHA,
-            "--confirm-archive-sha",
-            ARCHIVE_SHA,
-        )
-        second_cleanup = self.state_command(
-            "cleanup",
-            CHANGE,
-            "--confirm-feature-sha",
-            FEATURE_SHA,
-            "--confirm-archive-sha",
-            ARCHIVE_SHA,
-        )
+        second_cleanup = self.state_command("archive", CHANGE)
         self.assertEqual(second_cleanup.returncode, 0)
         self.assertFalse((self.repo / ".sdd" / CHANGE).exists())
         self.assertFalse((self.repo / ".sdd" / f"{CHANGE}.cleanup-tombstone").exists())
