@@ -2,6 +2,7 @@
 
 <!-- openspec: add-execution-modes-and-task-commits 1.2 -->
 <!-- openspec: add-execution-modes-and-task-commits 1.3 -->
+<!-- openspec: add-execution-modes-and-task-commits 3.1 -->
 
 Each change proposal declares an approved execution mode. OpenSpec remains the
 requirements and task source for both paths.
@@ -127,6 +128,12 @@ For each incomplete task:
    `complete-task --task <task-id> --evidence-file <review.md>` to clear the
    active task and reset retries. If source verification, checkbox update, or
    progress confirmation fails, stop with the active task intact.
+6. After `complete-task` succeeds, inspect the latest apply JSON. If incomplete
+   tasks remain, immediately `set-task` the next incomplete canonical ID and
+   continue the loop in the same session. Do not pause for confirmation, write a
+   progress-only final answer, or wait for the human between tasks. Stop only on
+   `all_done`, blocked state, genuine ambiguity, or an explicit user interrupt.
+
 
 ## G3, G4, PR, and archive sequence
 

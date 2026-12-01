@@ -6,6 +6,7 @@ description: Use when creating or discussing an OpenSpec change, starting or res
 # OpenSpec + Superpowers SDD orchestrator
 
 <!-- openspec: add-execution-modes-and-task-commits 1.2 -->
+<!-- openspec: add-execution-modes-and-task-commits 3.1 -->
 
 OpenSpec owns requirements and checkboxes. Superpowers owns implementation and
 review. Use this skill for **hard**-mode changes. Each proposal's execution mode
@@ -36,6 +37,13 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 | Archive | Preserve `.sdd/<change>` through PR feedback. CI does not create archive branches or archive PRs. After the feature PR is merged, run `python3 scripts/sdd_state.py archive <change>`. |
 
 ## Non-negotiable rules
+
+- Continuous hard-mode execution: after a clean task review, checkbox update,
+  ledger append, and `complete-task`, immediately `set-task` the next incomplete
+  OpenSpec task and continue. Do not end the turn, ask whether to continue, or
+  emit a progress-only final answer between tasks. Final answers are allowed
+  only when OpenSpec apply reports `all_done`, the change is blocked, a
+  genuine ambiguity needs the human owner, or the user interrupts.
 
 - Run `openspec instructions apply --json` only to obtain task/context/progress
   and update the exact task checkbox. Never run its generated
@@ -69,6 +77,7 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 - Marking a checkbox before clean spec and quality review evidence.
 - Starting another task without `set-task`, or failing to call `retry` after a
   failed review.
+- Ending the turn after one completed task while incomplete OpenSpec tasks remain.
 - Calling G3 from a green aggregate check without per-task evidence.
 - Auto-resolving archive conflicts or archiving before GitHub shows the feature PR merged.
 

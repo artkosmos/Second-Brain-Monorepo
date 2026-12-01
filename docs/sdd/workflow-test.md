@@ -5,6 +5,33 @@ installed OpenSpec 2.2 CLI and the local SDD utilities in a fresh temporary Git
 repository. It makes no network calls, does not write to GitHub, and does not
 modify application code or this repository's active OpenSpec state.
 
+## Execution modes and validator coverage
+
+<!-- openspec: add-execution-modes-and-task-commits 3.1 -->
+
+Repository guidance in `docs/sdd/workflow.md` and `README.md` describes
+`standard` versus `hard` execution, human mode approval, epic links in proposal
+metadata, per-task `OpenSpec-Task` trailers, and continuous hard-mode execution
+after `complete-task`. This integration test models a **hard**-mode lifecycle
+only: local state, evidence, retries, G1–G4, and task-commit rules.
+
+The main workflow test:
+
+- Records one reachable commit per completed task with
+  `OpenSpec-Task: workflow-test#<task-id>`.
+- On the first task, exercises failed review → `retry` →
+  `reset-rejected-task-commit` (soft default) so the rejected trailer disappears
+  from history before a replacement commit carries the task trailer again.
+- Runs `python3 scripts/validate_task_commits.py validate-active` before G3,
+  matching the PR **Quality gates** job in `.github/workflows/quality-gates.yml`.
+- Relies on production `set-gate g3` to run the same per-change validator that
+  hard mode uses before G3 can pass.
+
+Dedicated unit tests in `tests/sdd/test_validate_task_commits.py`,
+`tests/sdd/test_reset_rejected_task_commit.py`, and related `tests/sdd/` modules
+cover trailer matching, duplicates, and reset hard/soft behavior without a full
+lifecycle run.
+
 ## What it proves
 
 The workflow test initializes OpenSpec with `--tools none --no-animation`, creates a
