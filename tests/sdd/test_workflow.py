@@ -263,6 +263,30 @@ class WorkflowTests(unittest.TestCase):
             env=identity,
         )
 
+    def ensure_repository_base(self) -> None:
+        probe = subprocess.run(
+            ["git", "rev-parse", "--verify", "HEAD"],
+            cwd=self.repo,
+            capture_output=True,
+            check=False,
+        )
+        if probe.returncode == 0:
+            return
+        self.execute(["git", "add", ".gitignore", "openspec"])
+        identity = os.environ.copy()
+        identity.update({
+            "GIT_AUTHOR_NAME": "SDD Test",
+            "GIT_AUTHOR_EMAIL": "sdd@example.test",
+            "GIT_COMMITTER_NAME": "SDD Test",
+            "GIT_COMMITTER_EMAIL": "sdd@example.test",
+        })
+        subprocess.run(
+            ["git", "commit", "-qm", "chore: workflow test repository base"],
+            cwd=self.repo,
+            check=True,
+            env=identity,
+        )
+
     def prepare_implementation(self, change: str) -> None:
         self.state_command("init", change)
         self.state_command("transition", change, "planning")
@@ -287,6 +311,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_real_openspec_and_file_only_sdd_lifecycle(self) -> None:
         self.initialize_change()
+        self.ensure_repository_base()
         self.prepare_implementation(CHANGE)
 
         instructions = self.apply_instructions()
@@ -298,9 +323,19 @@ class WorkflowTests(unittest.TestCase):
         failed_review = self.write_task_artifacts(
             first_task, "Review outcome: FAILED\n"
         )
+        self.commit_task_trailer(CHANGE, first_task)
         self.state_command(
             "retry", CHANGE, "--task", first_task, "--evidence-file", str(failed_review)
         )
+        self.state_command(
+            "reset-rejected-task-commit", CHANGE, "--task", first_task
+        )
+        log = subprocess.check_output(
+            ["git", "log", "--format=%B", "HEAD"],
+            cwd=self.repo,
+            text=True,
+        )
+        self.assertNotIn(f"OpenSpec-Task: {CHANGE}#{first_task}", log)
         passed_review = self.write_task_artifacts(
             first_task, "Spec compliance: PASS\nTask quality: APPROVED\n"
         )
@@ -490,10 +525,19 @@ class WorkflowTests(unittest.TestCase):
             "GIT_COMMITTER_NAME": "SDD Test",
             "GIT_COMMITTER_EMAIL": "sdd@example.test",
         })
-        self.execute(["git", "add", ".gitignore"])
-        subprocess.run(
-            ["git", "commit", "-qm", "init"], cwd=self.repo, check=True, env=identity
+        self.execute(["git", "add", "-A"])
+        pending = subprocess.run(
+            ["git", "diff", "--cached", "--quiet"],
+            cwd=self.repo,
+            check=False,
         )
+        if pending.returncode != 0:
+            subprocess.run(
+                ["git", "commit", "-qm", "chore: sync workflow test state"],
+                cwd=self.repo,
+                check=True,
+                env=identity,
+            )
         bare = self.repo / "origin.git"
         self.execute(["git", "init", "-q", "--bare", str(bare)])
         self.execute(["git", "remote", "add", "origin", str(bare)])
