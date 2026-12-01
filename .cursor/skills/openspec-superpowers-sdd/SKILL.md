@@ -5,9 +5,13 @@ description: Use when creating or discussing an OpenSpec change, starting or res
 
 # OpenSpec + Superpowers SDD orchestrator
 
+<!-- openspec: add-execution-modes-and-task-commits 1.2 -->
+
 OpenSpec owns requirements and checkboxes. Superpowers owns implementation and
-review. This skill owns the lifecycle bridge; `bridge.md` contains the detailed
-execution contract.
+review. Use this skill for **hard**-mode changes. Each proposal's execution mode
+selects `standard` (OpenSpec apply loop and ordinary PR review) or **hard**
+(Superpowers orchestration below). `execution-contract.md` defines both modes;
+the hard-mode sections contain the detailed lifecycle protocol.
 
 ## Select the change
 
@@ -26,7 +30,7 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 | Discovery | Default to OpenSpec explore; use brainstorming only for new or ambiguous product/UX work; use grilling only for high-risk, contradictory, migration, public-contract, or auth/security escalation. |
 | Planning | Author proposal/spec/design/tasks; record material decisions and sources in `openspec/changes/<change>/decision-log.md`; run strict validation before G1; initialize local state and set G1 only in discovery/planning with evidence. |
 | Approval | In planning, set G2 only after explicit human approval, transition to `implementation_ready`, and ask the user to open a new implementation chat. Planning interruption/boundary intentionally uses authoritative OpenSpec artifacts plus state—not a prose handoff, which could become stale competing requirements. |
-| Implementation | Require `implementation_ready` or `implementation`; read state, latest applicable handoff, and every OpenSpec `contextFiles`; follow `bridge.md`. |
+| Implementation | Require `implementation_ready` or `implementation`; read state, latest applicable handoff, and every OpenSpec `contextFiles`; follow the hard-mode sections in `execution-contract.md`. |
 | Verification | Pass G3 only in implementation through real OpenSpec completion checks and the exact `progress.md` ledger format; transition to `verification`; only there may exact final-review verdicts and verification evidence pass G4 before `pr_open`. |
 | PR feedback | Preserve PR metadata/history; unresolved feedback transitions `pr_open -> implementation`, invalidating G3/G4. Run the normal task/review/retry/checkbox/evidence loop, then fresh G3, verification, fresh G4, and return to `pr_open`. |
 | Archive | Preserve `.sdd/<change>` through PR feedback. CI does not create archive branches or archive PRs. After the feature PR is merged, run `python3 scripts/sdd_state.py archive <change>`. |
@@ -42,7 +46,7 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 - After clean review, verify and update the exact OpenSpec checkbox, confirm
   apply progress, and append evidence before `complete-task` clears state.
 - Passed gates reject empty evidence. G3/G4 require `--evidence-file` and the
-  machine-readable formats in `bridge.md`; prose or substring matches cannot
+  machine-readable formats in `execution-contract.md`; prose or substring matches cannot
   satisfy them.
 - Starting implementation work invalidates G3/G4; starting a verification
   finding invalidates G4. Returning from verification to implementation also
@@ -68,5 +72,5 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 - Calling G3 from a green aggregate check without per-task evidence.
 - Auto-resolving archive conflicts or archiving before GitHub shows the feature PR merged.
 
-Read [bridge.md](bridge.md) before implementation, resume, review, handoff, or
-archive actions.
+Read [execution-contract.md](execution-contract.md) before hard-mode implementation, resume, review, handoff, or
+archive actions. For `standard` changes, follow the standard-mode section there instead of this skill's state machine.

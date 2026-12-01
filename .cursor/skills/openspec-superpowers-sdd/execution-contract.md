@@ -1,4 +1,37 @@
-# OpenSpec → Superpowers execution bridge
+# OpenSpec execution contract
+
+<!-- openspec: add-execution-modes-and-task-commits 1.2 -->
+
+Each change proposal declares an approved execution mode. OpenSpec remains the
+requirements and task source for both paths.
+
+## Standard mode
+
+Use `standard` for localized, low-risk changes where the full SDD ceremony is
+unnecessary.
+
+1. Read the approved proposal, specs, design, and `tasks.md` under
+   `openspec/changes/<change>/`.
+2. Follow OpenSpec apply instructions (`openspec instructions apply --change
+   <change>` or the repository `openspec-apply-change` skill) to obtain task
+   context and progress. Complete tasks in dependency order.
+3. Run the verification described in each task and in project checks before
+   marking a checkbox complete.
+4. Mark each significant new or changed unit with `# openspec: <change>
+   <task-id>` or `// openspec: <change> <task-id>`. Keep older markers.
+5. Record exactly one completion commit per finished task with the footer
+   `OpenSpec-Task: <change-id>#<task-id>`.
+6. Open a feature PR and receive ordinary code/spec review. No `.sdd/` directory,
+   local SDD state commands, task evidence directories, retries, handoffs, or
+   G1–G4 gates are required for standard-mode completion.
+
+## Hard mode
+
+Use `hard` when the proposal selects it—for example authentication, security,
+migrations, public contracts, destructive work, or cross-cutting changes. Hard
+mode uses the `openspec-superpowers-sdd` skill, Superpowers
+`subagent-driven-development`, local evidence under `.sdd/<change>/`, and the
+protocol below.
 
 Use `<change>` for the selected OpenSpec change. Run state commands from the
 repository root, after confirming `.sdd/` is ignored.
