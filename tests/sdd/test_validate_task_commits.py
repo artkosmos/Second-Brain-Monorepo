@@ -1,0 +1,192 @@
+# openspec: add-execution-modes-and-task-commits 2.1
+"""Isolated tests for task-commit trailer validation."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts" / "validate_task_commits.py"
+CHANGE = "sample-change"
+
+
+def load_validator() -> types.ModuleType | None:
+    if not SCRIPT.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("validate_task_commits", SCRIPT)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+VALIDATOR = load_validator()
+
+
+class TaskCommitValidatorTests(unittest.TestCase):
+    """Exercise task-commit trailer rules in an isolated git repo."""
+
+    def setUp(self) -> None:
+        if VALIDATOR is None:
+            self.fail(
+                f"{SCRIPT.relative_to(ROOT)} is absent; implement it in task 2.2"
+            )
+        self.git_env = {
+            **os.environ,
+            "GIT_AUTHOR_NAME": "Task Commit Test",
+            "GIT_AUTHOR_EMAIL": "task-commit@test.example",
+            "GIT_COMMITTER_NAME": "Task Commit Test",
+            "GIT_COMMITTER_EMAIL": "task-commit@test.example",
+        }
+        self._reset_repo()
+
+    def _reset_repo(self) -> None:
+        if hasattr(self, "temp_dir"):
+            self.temp_dir.cleanup()
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.repo = Path(self.temp_dir.name)
+        subprocess.run(["git", "init", "-q", "-b", "main"], cwd=self.repo, check=True)
+        (self.repo / "openspec" / "changes" / CHANGE).mkdir(parents=True)
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def git_commit(self, *paragraphs: str) -> None:
+        message = "\n\n".join(paragraphs)
+        subprocess.run(
+            ["git", "commit", "-qm", message],
+            cwd=self.repo,
+            env=self.git_env,
+            check=True,
+        )
+
+    def seed_repo(self) -> None:
+        marker = self.repo / "marker.txt"
+        marker.write_text("seed\n", encoding="utf-8")
+        subprocess.run(["git", "add", "marker.txt"], cwd=self.repo, check=True)
+        self.git_commit("chore: seed repository")
+
+    def task_row(
+        self, task_id: str, *, done: bool, description: str | None = None
+    ) -> dict[str, Any]:
+        return {
+            "id": task_id,
+            "description": description or f"{task_id} Example task",
+            "done": done,
+            "sourcePath": f"openspec/changes/{CHANGE}/tasks.md",
+            "line": 3,
+        }
+
+    def apply_payload(self, tasks: list[dict[str, Any]]) -> dict[str, Any]:
+        complete = sum(1 for task in tasks if task.get("done"))
+        return {
+            "tasks": tasks,
+            "progress": {
+                "total": len(tasks),
+                "complete": complete,
+                "remaining": len(tasks) - complete,
+            },
+        }
+
+    def mock_apply(self, tasks: list[dict[str, Any]]) -> mock._patch[object]:
+        payload = json.dumps(self.apply_payload(tasks))
+
+        def respond(args: list[str], root: Path) -> subprocess.CompletedProcess[str]:
+            self.assertEqual(root, self.repo)
+            if args == ["instructions", "apply", "--change", CHANGE, "--json"]:
+                return subprocess.CompletedProcess(args, 0, payload, "")
+            raise AssertionError(f"unexpected openspec args: {args}")
+
+        return mock.patch.object(VALIDATOR, "run_openspec", side_effect=respond)
+
+    def validate(self) -> None:
+        VALIDATOR.validate_change(self.repo, CHANGE)
+
+    def assert_invalid_trailer(
+        self, trailer: str, *, tasks: list[dict[str, Any]] | None = None
+    ) -> None:
+        self.seed_repo()
+        marker = self.repo / "feature.txt"
+        marker.write_text("done\n", encoding="utf-8")
+        subprocess.run(["git", "add", "feature.txt"], cwd=self.repo, check=True)
+        self.git_commit("feat: complete task", trailer)
+        applied = tasks if tasks is not None else [self.task_row("2.1", done=True)]
+        with (
+            self.mock_apply(applied),
+            self.assertRaises(VALIDATOR.TaskCommitError),
+        ):
+            self.validate()
+
+    def test_one_completed_task_with_matching_trailer_passes(self) -> None:
+        # openspec: add-execution-modes-and-task-commits 2.1
+        self.seed_repo()
+        marker = self.repo / "feature.txt"
+        marker.write_text("done\n", encoding="utf-8")
+        subprocess.run(["git", "add", "feature.txt"], cwd=self.repo, check=True)
+        self.git_commit(
+            "feat: complete task",
+            f"OpenSpec-Task: {CHANGE}#2.1",
+        )
+        tasks = [self.task_row("2.1", done=True)]
+        with self.mock_apply(tasks):
+            self.validate()
+
+    def test_missing_trailer_fails(self) -> None:
+        # openspec: add-execution-modes-and-task-commits 2.1
+        self.seed_repo()
+        marker = self.repo / "feature.txt"
+        marker.write_text("done\n", encoding="utf-8")
+        subprocess.run(["git", "add", "feature.txt"], cwd=self.repo, check=True)
+        self.git_commit("feat: complete task without trailer")
+        tasks = [self.task_row("2.1", done=True)]
+        with (
+            self.mock_apply(tasks),
+            self.assertRaises(VALIDATOR.TaskCommitError),
+        ):
+            self.validate()
+
+    def test_mismatched_trailer_fails(self) -> None:
+        # openspec: add-execution-modes-and-task-commits 2.1
+        cases = (
+            ("OpenSpec-Task: other-change#2.1", "other change ID"),
+            (f"OpenSpec-Task: {CHANGE}#9.9", "other task ID"),
+        )
+        for index, (trailer, label) in enumerate(cases):
+            with self.subTest(case=label):
+                if index:
+                    self._reset_repo()
+                self.assert_invalid_trailer(trailer)
+
+    def test_duplicate_matching_trailers_fail(self) -> None:
+        # openspec: add-execution-modes-and-task-commits 2.1
+        self.seed_repo()
+        for index in (1, 2):
+            path = self.repo / f"part-{index}.txt"
+            path.write_text(f"{index}\n", encoding="utf-8")
+            subprocess.run(["git", "add", path.name], cwd=self.repo, check=True)
+            self.git_commit(
+                f"feat: part {index}",
+                f"OpenSpec-Task: {CHANGE}#2.1",
+            )
+        tasks = [self.task_row("2.1", done=True)]
+        with (
+            self.mock_apply(tasks),
+            self.assertRaises(VALIDATOR.TaskCommitError),
+        ):
+            self.validate()
+
+
+if __name__ == "__main__":
+    unittest.main()
