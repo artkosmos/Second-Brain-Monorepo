@@ -7,7 +7,11 @@ context: |
 
 rules:
   proposal:
+    # openspec: add-execution-modes-and-task-commits 1.1
     - State scope, non-goals, risks, and affected capabilities.
+    - Declare an execution mode of `standard` or `hard` and the rationale for that choice.
+    - Record explicit human approval of the plan and execution mode before implementation.
+    - Optionally link a parent-epic identifier and prerequisite or related change dependencies.
   specs:
     - Use normative SHALL or MUST requirements and GIVEN/WHEN/THEN scenarios, including edge and error cases.
   design:
@@ -21,7 +25,9 @@ operations:
     guidance:
       - Do not begin before human plan approval and implementation_ready.
       - Implement in a new user-created chat through the project bridge skill.
-      - Mark each new or changed unit or module with `openspec: <change-id> <task-id>`. Leave older markers. Do not copy the spec into code.
+      - >-
+        Mark each new or changed unit or module with `openspec: <change-id> <task-id>`.
+        Leave older markers. Do not copy the spec into code.
   archive:
     guidance:
       - Archive only after the feature PR is merged and checks are green.
