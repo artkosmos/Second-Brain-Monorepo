@@ -175,6 +175,42 @@ class TaskCommitValidatorTests(unittest.TestCase):
                     self._reset_repo()
                 self.assert_invalid_trailer(trailer)
 
+    def test_incomplete_tasks_are_ignored(self) -> None:
+        # openspec: add-execution-modes-and-task-commits 2.2
+        self.seed_repo()
+        marker = self.repo / "feature.txt"
+        marker.write_text("done\n", encoding="utf-8")
+        subprocess.run(["git", "add", "feature.txt"], cwd=self.repo, check=True)
+        self.git_commit(
+            "feat: complete only tracked task",
+            f"OpenSpec-Task: {CHANGE}#2.1",
+        )
+        tasks = [
+            self.task_row("2.1", done=True),
+            self.task_row("2.2", done=False),
+            self.task_row("2.3", done=False),
+        ]
+        with self.mock_apply(tasks):
+            self.validate()
+
+    def test_multiple_completed_tasks_with_one_trailer_each_pass(self) -> None:
+        # openspec: add-execution-modes-and-task-commits 2.2
+        self.seed_repo()
+        for task_id in ("2.1", "2.2"):
+            path = self.repo / f"task-{task_id}.txt"
+            path.write_text(f"{task_id}\n", encoding="utf-8")
+            subprocess.run(["git", "add", path.name], cwd=self.repo, check=True)
+            self.git_commit(
+                f"feat: complete {task_id}",
+                f"OpenSpec-Task: {CHANGE}#{task_id}",
+            )
+        tasks = [
+            self.task_row("2.1", done=True),
+            self.task_row("2.2", done=True),
+        ]
+        with self.mock_apply(tasks):
+            self.validate()
+
     def test_duplicate_matching_trailers_fail(self) -> None:
         # openspec: add-execution-modes-and-task-commits 2.1
         self.seed_repo()
