@@ -17,14 +17,87 @@ The authority order during an interruption or contradiction is:
 **spec > state > handoff**. A handoff is a continuation aid, not authority to
 change scope.
 
+## Execution modes and task commits
+
+<!-- openspec: add-execution-modes-and-task-commits 3.1 -->
+
+OpenSpec proposal rules in `openspec/config.yaml` require each change to declare
+`standard` or `hard`, the rationale, and **explicit human approval of the plan
+and mode before implementation**. Optional proposal metadata may record a parent
+epic identifier and prerequisite or related change dependencies; an epic is a
+chain of independent OpenSpec changes, each with its own tasks, feature PR, and
+archive lifecycle—not a separate schema.
+
+| Mode | Path | Local SDD / G1–G4 |
+|---|---|---|
+| `standard` | OpenSpec apply instructions, per-task verification, ordinary feature-PR review | Not required; see `.cursor/skills/openspec-superpowers-sdd/execution-contract.md` (Standard mode) |
+| `hard` | `openspec-superpowers-sdd`, Superpowers `subagent-driven-development`, evidence under `.sdd/<change>/` | Required; protocol in the same `execution-contract.md` (Hard mode) and the sections below |
+
+### One commit and trailer per completed task
+
+Both modes require exactly one reachable Git commit per completed tracked task
+`X.Y` whose message body contains:
+
+```text
+OpenSpec-Task: <change-id>#X.Y
+```
+
+Duplicate or missing trailers for a closed task fail validation. Feature PRs
+still carry a single body marker `OpenSpec-Change: <change-id>` (or `none`); that
+is separate from per-task commit trailers.
+
+### Failed hard-mode review: reset or replace the task commit
+
+After a failed or changes-required review, record `retry` with the review file,
+then run `reset-rejected-task-commit` before reimplementation:
+
+```bash
+python3 scripts/sdd_state.py reset-rejected-task-commit <change> --task <id>
+```
+
+Soft reset is the default (`git reset --soft` to the task base) so the next
+implementer can correct the same diff. Pass `--hard` only when retaining the
+rejected changes is unsafe or misleading. The replacement implementation commit
+—not the rejected one—carries that task's single `OpenSpec-Task` trailer;
+preserve review and reset evidence under `.sdd/<change>/superpowers/tasks/`.
+
+### Continuous hard-mode execution
+
+In hard mode, after a clean task review, exact checkbox update, ledger append,
+and `complete-task`, immediately `set-task` the next incomplete canonical task
+and continue in the same session. Do not end the turn, ask whether to continue,
+or emit a progress-only final answer between tasks. Stop only when OpenSpec apply
+reports all tasks done, state is blocked, a genuine ambiguity needs the human
+owner, or the user interrupts. The same rule is spelled out in
+`.cursor/skills/openspec-superpowers-sdd/SKILL.md` and `execution-contract.md`.
+
+### Task-commit validator boundaries
+
+`scripts/validate_task_commits.py` is read-only. It reads completed task IDs
+from OpenSpec apply JSON and checks reachable `OpenSpec-Task` trailers.
+
+- **Pull requests:** `.github/workflows/quality-gates.yml` runs
+  `python3 scripts/validate_task_commits.py validate-active` on every PR (active
+  change inferred from the branch).
+- **Hard-mode G3:** `python3 scripts/sdd_state.py set-gate <change> g3 passed`
+  also runs per-change validation via the same module before the gate can pass.
+
+Local check from the repository root:
+
+```bash
+python3 scripts/validate_task_commits.py validate <change>
+python3 scripts/validate_task_commits.py validate-active
+```
+
 ## Gates
 
 - **G1:** discovery/spec completeness and strict structural validation passed.
 - **G2:** a human explicitly approved the plan and the change transitioned to
   `implementation_ready`.
 - **G3:** the real OpenSpec 2.2 list status is `complete`, completed and total
-  counts match, latest apply-instruction tasks are complete, and exact canonical
-  IDs all have clean entries in the required local `progress.md`.
+  counts match, latest apply-instruction tasks are complete, exact canonical
+  IDs all have clean entries in the required local `progress.md`, and hard-mode
+  changes pass task-commit trailer validation for the change.
 - **G4:** an in-tree local final-review evidence file has unique exact PASS /
   APPROVED headers, zero Critical/Important blockers, and non-empty successful
   verification evidence before opening a PR.

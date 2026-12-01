@@ -1,4 +1,39 @@
-# OpenSpec → Superpowers execution bridge
+# OpenSpec execution contract
+
+<!-- openspec: add-execution-modes-and-task-commits 1.2 -->
+<!-- openspec: add-execution-modes-and-task-commits 1.3 -->
+<!-- openspec: add-execution-modes-and-task-commits 3.1 -->
+
+Each change proposal declares an approved execution mode. OpenSpec remains the
+requirements and task source for both paths.
+
+## Standard mode
+
+Use `standard` for localized, low-risk changes where the full SDD ceremony is
+unnecessary.
+
+1. Read the approved proposal, specs, design, and `tasks.md` under
+   `openspec/changes/<change>/`.
+2. Follow OpenSpec apply instructions (`openspec instructions apply --change
+   <change>` or the repository `openspec-apply-change` skill) to obtain task
+   context and progress. Complete tasks in dependency order.
+3. Run the verification described in each task and in project checks before
+   marking a checkbox complete.
+4. Mark each significant new or changed unit with `# openspec: <change>
+   <task-id>` or `// openspec: <change> <task-id>`. Keep older markers.
+5. Record exactly one completion commit per finished task with the footer
+   `OpenSpec-Task: <change-id>#<task-id>`.
+6. Open a feature PR and receive ordinary code/spec review. No `.sdd/` directory,
+   local SDD state commands, task evidence directories, retries, handoffs, or
+   G1–G4 gates are required for standard-mode completion.
+
+## Hard mode
+
+Use `hard` when the proposal selects it—for example authentication, security,
+migrations, public contracts, destructive work, or cross-cutting changes. Hard
+mode uses the `openspec-superpowers-sdd` skill, Superpowers
+`subagent-driven-development`, local evidence under `.sdd/<change>/`, and the
+protocol below.
 
 Use `<change>` for the selected OpenSpec change. Run state commands from the
 repository root, after confirming `.sdd/` is ignored.
@@ -15,6 +50,7 @@ repository root, after confirming `.sdd/` is ignored.
 | `set-task` | `python3 scripts/sdd_state.py set-task <change> "<task-id>"` | Implementation/verification only. Start a non-empty task only when none is active; same task is a no-op; task hopping/clearing and blocked state fail. An implementation task atomically invalidates G3/G4; a verification task invalidates G4. In `pr_open`, transition to implementation before recording feedback work. |
 | `complete-task` | `python3 scripts/sdd_state.py complete-task <change> --task <id> --evidence-file <path>` | Active implementation/verification task only, after a clean review file inside that task's evidence directory. |
 | `retry` | `python3 scripts/sdd_state.py retry <change> --task <id> --evidence-file <path>` | Active implementation/verification task only, immediately after a failed/changes-required review file inside that task directory. |
+| `reset-rejected-task-commit` | `python3 scripts/sdd_state.py reset-rejected-task-commit <change> --task <id> [--hard]` | Active implementation/verification task only, after `retry` recorded a failed/changes-required review. Soft reset is default; `--hard` discards rejected changes when retaining them is unsafe. Writes reset evidence under the task directory. |
 | `block` | `python3 scripts/sdd_state.py block <change> "<reason>"` | A blocker/spec conflict/escalation is discovered. |
 | `unblock` | `python3 scripts/sdd_state.py unblock <change> --next-action "<human-approved action>"` | Only after the human resolves the blocker; it is the only route back to active work. |
 | `set-pr` | `python3 scripts/sdd_state.py set-pr <change> --url <url> --head-sha <sha> [--merged-sha <sha>] [--checks-green]` | Record the feature PR URL and head SHA. Merge status is read from GitHub later by `cleanup`. |
@@ -70,10 +106,14 @@ For each incomplete task:
    code quality. The implementer marks each significant new or changed unit
    with `# openspec: <change> <task-id>` or `// openspec: <change> <task-id>`.
    Keep older markers. Do not mark every line or paste the spec into code.
-   On a failure, write `review.md` with
-   `Review outcome: FAILED` or `Review outcome: CHANGES REQUIRED`, then run
-   `retry --task <task-id> --evidence-file <review.md>` and start a fresh
-   fix/review cycle.
+   On a failure, write `review.md` with `Review outcome: FAILED` or `Review
+   outcome: CHANGES REQUIRED`, run `retry --task <task-id> --evidence-file
+   <review.md>`, then run `reset-rejected-task-commit --task <task-id>` before
+   a fresh attempt. The command uses `git reset --soft <task-base>` by default
+   so the next implementer can correct its diff; pass `--hard` only when
+   retaining that diff is unsafe or misleading. The replacement commit, not the
+   rejected commit, carries the task's single `OpenSpec-Task` trailer; preserve
+   review and reset evidence in `.sdd`.
 4. On retry exhaustion, state is blocked: do not start another task, alter the
    checkbox, or continue under deadline pressure. Set `human_owner`, prepare a
    handoff, and wait for an explicit `unblock`.
@@ -88,6 +128,12 @@ For each incomplete task:
    `complete-task --task <task-id> --evidence-file <review.md>` to clear the
    active task and reset retries. If source verification, checkbox update, or
    progress confirmation fails, stop with the active task intact.
+6. After `complete-task` succeeds, inspect the latest apply JSON. If incomplete
+   tasks remain, immediately `set-task` the next incomplete canonical ID and
+   continue the loop in the same session. Do not pause for confirmation, write a
+   progress-only final answer, or wait for the human between tasks. Stop only on
+   `all_done`, blocked state, genuine ambiguity, or an explicit user interrupt.
+
 
 ## G3, G4, PR, and archive sequence
 

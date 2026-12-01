@@ -8,6 +8,7 @@ and this keeps the command dependency-free.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -464,6 +465,41 @@ def require_g3_evidence(root: Path, change: str, evidence_file: str | None) -> N
             raise StateError(f"G3 progress ledger entry is not clean: {task_id}")
 
 
+# openspec: add-execution-modes-and-task-commits 1.3
+def load_reset_rejected_task_commit() -> Any:
+    script = Path(__file__).resolve().parent / "reset_rejected_task_commit.py"
+    if not script.is_file():
+        raise StateError("reset-rejected-task-commit script is missing")
+    spec = importlib.util.spec_from_file_location("reset_rejected_task_commit", script)
+    if spec is None or spec.loader is None:
+        raise StateError("reset-rejected-task-commit script failed to load")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# openspec: add-execution-modes-and-task-commits 2.3
+def load_task_commit_validator() -> Any:
+    script = Path(__file__).resolve().parent / "validate_task_commits.py"
+    if not script.is_file():
+        raise StateError("task-commit validator script is missing")
+    spec = importlib.util.spec_from_file_location("validate_task_commits", script)
+    if spec is None or spec.loader is None:
+        raise StateError("task-commit validator failed to load")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def require_task_commit_trailers(root: Path, change: str) -> None:
+    """Validate OpenSpec-Task trailers immediately before hard-mode G3 passes."""
+    validator = load_task_commit_validator()
+    try:
+        validator.validate_change(root, change)
+    except validator.TaskCommitError as error:
+        raise StateError(f"G3 task-commit validation failed: {error}") from error
+
+
 def require_g4_evidence(root: Path, change: str, evidence_file: str | None) -> None:
     path, content = read_gate_evidence(root, change, evidence_file, None)
     if not path.name.startswith("final-review") or path.suffix != ".md":
@@ -573,6 +609,7 @@ def command_set_gate(args: argparse.Namespace, root: Path) -> None:
         if state["active_task"] is not None or state["status"] == "blocked":
             raise StateError("cannot pass G3 with an active task or blocked state")
         require_g3_evidence(root, args.change, args.evidence_file)
+        require_task_commit_trailers(root, args.change)
     if args.status == "passed" and args.gate == "g4":
         if state["status"] == "blocked" or state["active_task"] is not None:
             raise StateError("cannot pass G4 with an active task or blocked state")
@@ -681,6 +718,22 @@ def command_retry(args: argparse.Namespace, root: Path) -> None:
         save_state(path, state)
         raise StateError("review retry limit exhausted; state blocked")
     save_state(path, state)
+
+
+def command_reset_rejected_task_commit(args: argparse.Namespace, root: Path) -> None:
+    path, state = load_state(root, args.change)
+    require_active_task(state, args.task)
+    if state["retry"]["attempts"] < 1:
+        raise StateError(
+            "reset-rejected-task-commit requires a recorded retry after failed review"
+        )
+    module = load_reset_rejected_task_commit()
+    try:
+        module.reset_rejected_task_commit(
+            root, args.change, args.task, hard=args.hard
+        )
+    except module.ResetRejectedTaskCommitError as error:
+        raise StateError(str(error)) from error
 
 
 def command_block(args: argparse.Namespace, root: Path) -> None:
@@ -930,6 +983,14 @@ def parser() -> argparse.ArgumentParser:
     retry.add_argument("change")
     retry.add_argument("--task", required=True)
     retry.add_argument("--evidence-file", required=True)
+    reset_rejected = commands.add_parser("reset-rejected-task-commit")
+    reset_rejected.add_argument("change")
+    reset_rejected.add_argument("--task", required=True)
+    reset_rejected.add_argument(
+        "--hard",
+        action="store_true",
+        help="discard rejected changes instead of a soft reset",
+    )
     block = commands.add_parser("block")
     block.add_argument("change")
     block.add_argument("reason")
