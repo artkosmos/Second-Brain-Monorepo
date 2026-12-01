@@ -12,7 +12,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,6 +37,12 @@ VALIDATOR = load_validator()
 
 class TaskCommitValidatorTests(unittest.TestCase):
     """Exercise task-commit trailer rules in an isolated git repo."""
+
+    @property
+    def validator(self) -> types.ModuleType:
+        """Return the dynamically loaded validator after setUp establishes it."""
+        assert VALIDATOR is not None
+        return cast(types.ModuleType, VALIDATOR)
 
     def setUp(self) -> None:
         if VALIDATOR is None:
@@ -109,10 +115,10 @@ class TaskCommitValidatorTests(unittest.TestCase):
                 return subprocess.CompletedProcess(args, 0, payload, "")
             raise AssertionError(f"unexpected openspec args: {args}")
 
-        return mock.patch.object(VALIDATOR, "run_openspec", side_effect=respond)
+        return mock.patch.object(self.validator, "run_openspec", side_effect=respond)
 
     def validate(self) -> None:
-        VALIDATOR.validate_change(self.repo, CHANGE)
+        self.validator.validate_change(self.repo, CHANGE)
 
     def assert_invalid_trailer(
         self, trailer: str, *, tasks: list[dict[str, Any]] | None = None
@@ -125,7 +131,7 @@ class TaskCommitValidatorTests(unittest.TestCase):
         applied = tasks if tasks is not None else [self.task_row("2.1", done=True)]
         with (
             self.mock_apply(applied),
-            self.assertRaises(VALIDATOR.TaskCommitError),
+            self.assertRaises(self.validator.TaskCommitError),
         ):
             self.validate()
 
@@ -153,7 +159,7 @@ class TaskCommitValidatorTests(unittest.TestCase):
         tasks = [self.task_row("2.1", done=True)]
         with (
             self.mock_apply(tasks),
-            self.assertRaises(VALIDATOR.TaskCommitError),
+            self.assertRaises(self.validator.TaskCommitError),
         ):
             self.validate()
 
@@ -183,7 +189,7 @@ class TaskCommitValidatorTests(unittest.TestCase):
         tasks = [self.task_row("2.1", done=True)]
         with (
             self.mock_apply(tasks),
-            self.assertRaises(VALIDATOR.TaskCommitError),
+            self.assertRaises(self.validator.TaskCommitError),
         ):
             self.validate()
 
