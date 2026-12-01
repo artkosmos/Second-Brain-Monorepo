@@ -230,5 +230,42 @@ class TaskCommitValidatorTests(unittest.TestCase):
             self.validate()
 
 
+class TaskCommitValidatorIntegrationTests(unittest.TestCase):
+    """CLI and quality-gate invocation paths for the task-commit validator."""
+
+    @property
+    def validator(self) -> types.ModuleType:
+        assert VALIDATOR is not None
+        return cast(types.ModuleType, VALIDATOR)
+
+    def setUp(self) -> None:
+        if VALIDATOR is None:
+            self.fail(
+                f"{SCRIPT.relative_to(ROOT)} is absent; implement it in task 2.2"
+            )
+
+    def test_cli_validate_active_runs_all_active_changes(self) -> None:
+        # openspec: add-execution-modes-and-task-commits 2.3
+        with mock.patch.object(
+            self.validator, "validate_active_changes"
+        ) as active_mock, mock.patch.object(
+            self.validator, "repo_root", return_value=ROOT
+        ):
+            exit_code = self.validator.main(["validate-active"])
+        self.assertEqual(exit_code, 0)
+        active_mock.assert_called_once_with(ROOT)
+
+    def test_cli_validate_single_change(self) -> None:
+        # openspec: add-execution-modes-and-task-commits 2.3
+        with mock.patch.object(
+            self.validator, "validate_change"
+        ) as change_mock, mock.patch.object(
+            self.validator, "repo_root", return_value=ROOT
+        ):
+            exit_code = self.validator.main(["validate", CHANGE])
+        self.assertEqual(exit_code, 0)
+        change_mock.assert_called_once_with(ROOT, CHANGE)
+
+
 if __name__ == "__main__":
     unittest.main()

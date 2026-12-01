@@ -119,6 +119,30 @@ class SddStateTests(unittest.TestCase):
         path.write_text(content, encoding="utf-8")
         return path
 
+    def commit_task_trailer(self, change: str, task_id: str) -> None:
+        marker = f"OpenSpec-Task: {change}#{task_id}"
+        history = subprocess.run(
+            ["git", "log", "--format=%B", "HEAD"],
+            cwd=self.repo,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if history.returncode == 0 and marker in history.stdout:
+            return
+        path = self.repo / f"task-{task_id.replace('.', '-')}.txt"
+        path.write_text(f"{task_id}\n", encoding="utf-8")
+        subprocess.run(["git", "add", path.name], cwd=self.repo, check=True)
+        subprocess.run(
+            [
+                "git", "commit", "-qm",
+                f"Complete task {task_id}\n\nOpenSpec-Task: {change}#{task_id}",
+            ],
+            cwd=self.repo,
+            env=self.environment,
+            check=True,
+        )
+
     def pass_g3(self, evidence: str = "all reviewed") -> None:
         progress = self.gate_file(
             "progress.md",
@@ -126,6 +150,7 @@ class SddStateTests(unittest.TestCase):
             "Spec compliance: PASS\nTask quality: APPROVED\n"
             "Evidence: tasks/1.1/report.md\n",
         )
+        self.commit_task_trailer("demo", "1.1")
         self.command(
             "set-gate", "demo", "g3", "passed", "--evidence", evidence,
             "--evidence-file", str(progress),
@@ -446,6 +471,22 @@ class SddStateTests(unittest.TestCase):
                 {"description": "Add package", "sourcePath": "tasks.md", "line": 1},
             ])
 
+    def test_g3_rejects_missing_task_commit_trailer(self) -> None:
+        self.initialize_to_implementation()
+        progress = self.gate_file(
+            "progress.md",
+            "## Task 1.1\n"
+            "Completion: COMPLETE\n"
+            "Spec compliance: PASS\n"
+            "Task quality: APPROVED\n"
+            "Evidence: tasks/1.1/report.md\n",
+        )
+        result = self.command(
+            "set-gate", "demo", "g3", "passed", "--evidence", "clean ledger",
+            "--evidence-file", str(progress), success=False,
+        )
+        self.assertIn("task-commit validation failed", result.stderr)
+
     def test_g3_requires_real_complete_openspec_and_clean_progress_ledger(self) -> None:
         self.initialize_to_implementation()
         progress = self.gate_file(
@@ -456,6 +497,7 @@ class SddStateTests(unittest.TestCase):
             "Task quality: APPROVED\n"
             "Evidence: tasks/1.1/report.md\n",
         )
+        self.commit_task_trailer("demo", "1.1")
         complete = {
             "changes": [{
                 "name": "demo", "status": "complete",
@@ -477,7 +519,10 @@ class SddStateTests(unittest.TestCase):
             change="demo", gate="g3", status="passed",
             evidence="clean ledger", evidence_file=str(progress),
         )
-        with mock.patch.object(SDD_STATE, "run_openspec", side_effect=responses):
+        with (
+            mock.patch.object(SDD_STATE, "run_openspec", side_effect=responses),
+            mock.patch.object(SDD_STATE, "require_task_commit_trailers"),
+        ):
             SDD_STATE.command_set_gate(args, self.repo)
         self.assertEqual(self.state()["gates"]["g3"]["status"], "passed")
 
@@ -493,6 +538,7 @@ class SddStateTests(unittest.TestCase):
         ]
         with (
             mock.patch.object(SDD_STATE, "run_openspec", side_effect=responses),
+            mock.patch.object(SDD_STATE, "require_task_commit_trailers"),
             self.assertRaisesRegex(SDD_STATE.StateError, "ledger"),
         ):
             SDD_STATE.command_set_gate(args, self.repo)

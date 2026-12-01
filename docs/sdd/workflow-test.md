@@ -37,8 +37,12 @@ and resets retries. Only a fresh final review then passes G4. The test applies
 a new manual block with no active task and asserts that verification-to-PR is
 denied by the distinct blocked-only transition message.
 
-For the main workflow test, G3 passes only through the production command's real
-OpenSpec status/instruction checks and progress ledger. G4 consumes the exact
+For the main workflow test, each completed implementation task records one
+reachable commit with `OpenSpec-Task: workflow-test#<task-id>`. Before G3 the
+test runs `python3 scripts/validate_task_commits.py validate-active` to mirror
+the PR quality gate. G3 then passes only through the production command's real
+OpenSpec status/instruction checks, the task-commit validator, and the progress
+ledger. G4 consumes the exact
 production final-review headers, blocker counts, and verification evidence.
 Only then is deterministic fake PR metadata recorded. `archive` asks a fake
 `gh` whether the feature PR is merged. When it is, the command runs the real

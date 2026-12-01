@@ -15,6 +15,7 @@ from typing import TypedDict
 ROOT = Path(__file__).resolve().parents[2]
 STATE_SCRIPT = ROOT / "scripts" / "sdd_state.py"
 ARCHIVE_SCRIPT = ROOT / "scripts" / "openspec_archive.py"
+VALIDATE_SCRIPT = ROOT / "scripts" / "validate_task_commits.py"
 CHANGE = "workflow-test"
 FEATURE_SHA = "1" * 40
 ARCHIVE_SHA = "2" * 40
@@ -241,6 +242,27 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("Omit design.md", (change_dir / "decision-log.md").read_text())
         self.execute(["openspec", "validate", CHANGE, "--strict"])
 
+    def commit_task_trailer(self, change: str, task_id: str) -> None:
+        identity = os.environ.copy()
+        identity.update({
+            "GIT_AUTHOR_NAME": "SDD Test",
+            "GIT_AUTHOR_EMAIL": "sdd@example.test",
+            "GIT_COMMITTER_NAME": "SDD Test",
+            "GIT_COMMITTER_EMAIL": "sdd@example.test",
+        })
+        path = self.repo / f"task-{task_id.replace('.', '-')}.txt"
+        path.write_text(f"{task_id}\n", encoding="utf-8")
+        self.execute(["git", "add", path.name])
+        subprocess.run(
+            [
+                "git", "commit", "-qm",
+                f"Complete task {task_id}\n\nOpenSpec-Task: {change}#{task_id}",
+            ],
+            cwd=self.repo,
+            check=True,
+            env=identity,
+        )
+
     def prepare_implementation(self, change: str) -> None:
         self.state_command("init", change)
         self.state_command("transition", change, "planning")
@@ -292,6 +314,7 @@ class WorkflowTests(unittest.TestCase):
             "--evidence-file",
             str(passed_review),
         )
+        self.commit_task_trailer(CHANGE, first_task)
 
         second_task = "1.2"
         self.state_command("set-task", CHANGE, second_task)
@@ -309,7 +332,13 @@ class WorkflowTests(unittest.TestCase):
             "--evidence-file",
             str(passed_review),
         )
+        self.commit_task_trailer(CHANGE, second_task)
         progress = self.write_progress([first_task, second_task])
+        pr_gate = self.execute(
+            [sys.executable, str(VALIDATE_SCRIPT), "validate-active"],
+            success=True,
+        )
+        self.assertEqual(pr_gate.returncode, 0)
         self.state_command(
             "set-gate",
             CHANGE,

@@ -3,14 +3,17 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
-# openspec: add-execution-modes-and-task-commits 2.2
+# openspec: add-execution-modes-and-task-commits 2.3
 TRAILER = re.compile(r"^OpenSpec-Task:\s*([^# \t]+)#([^ \t]+)\s*$")
+_TASK_NUMBER = re.compile(r"^(\d+(?:\.\d+)+)\b")
 
 
 class TaskCommitError(Exception):
@@ -48,15 +51,22 @@ def parse_apply_tasks(stdout: str) -> list[dict[str, Any]]:
     return parsed
 
 
+def canonical_task_id(task: dict[str, Any]) -> str:
+    description = task.get("description")
+    if not isinstance(description, str) or not description.strip():
+        raise TaskCommitError("openspec apply returned invalid task description")
+    match = _TASK_NUMBER.match(description.strip())
+    if match is None:
+        raise TaskCommitError("openspec apply task lacks canonical number")
+    return match.group(1)
+
+
 def completed_task_ids(tasks: list[dict[str, Any]]) -> list[str]:
     ids: list[str] = []
     for task in tasks:
         if not task.get("done"):
             continue
-        task_id = task.get("id")
-        if not isinstance(task_id, str) or not task_id:
-            raise TaskCommitError("openspec apply returned invalid task id")
-        ids.append(task_id)
+        ids.append(canonical_task_id(task))
     return ids
 
 
@@ -119,3 +129,80 @@ def validate_change(root: Path, change: str) -> None:
         raise TaskCommitError(
             f"duplicate OpenSpec-Task trailer for completed task {task_id}"
         )
+
+
+def list_changes(payload: Any) -> list[dict[str, Any]]:
+    if isinstance(payload, list) and all(isinstance(item, dict) for item in payload):
+        return payload
+    if isinstance(payload, dict):
+        changes = payload.get("changes")
+        if isinstance(changes, list) and all(isinstance(item, dict) for item in changes):
+            return changes
+    raise TaskCommitError("openspec list returned invalid change data")
+
+
+def active_change_names(root: Path) -> list[str]:
+    result = run_openspec(["list", "--json"], root)
+    if result.returncode:
+        detail = result.stderr.strip() or result.stdout.strip()
+        suffix = f": {detail}" if detail else ""
+        raise TaskCommitError(f"openspec list failed{suffix}")
+    try:
+        payload = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise TaskCommitError("openspec list returned invalid JSON") from error
+    names: list[str] = []
+    for item in list_changes(payload):
+        name = item.get("name")
+        if isinstance(name, str) and name:
+            names.append(name)
+    return names
+
+
+def validate_active_changes(root: Path) -> None:
+    """Validate task-commit trailers for every active OpenSpec change."""
+    for change in active_change_names(root):
+        validate_change(root, change)
+
+
+def repo_root() -> Path:
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except OSError as error:
+        raise TaskCommitError("git executable unavailable") from error
+    if result.returncode:
+        raise TaskCommitError("must run inside a git repository")
+    return Path(result.stdout.strip())
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    validate = commands.add_parser(
+        "validate", help="validate one active change by change ID"
+    )
+    validate.add_argument("change")
+    commands.add_parser(
+        "validate-active",
+        help="validate every active OpenSpec change (PR quality gate)",
+    )
+    args = parser.parse_args(argv)
+    try:
+        root = repo_root()
+        if args.command == "validate":
+            validate_change(root, args.change)
+        else:
+            validate_active_changes(root)
+    except TaskCommitError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
