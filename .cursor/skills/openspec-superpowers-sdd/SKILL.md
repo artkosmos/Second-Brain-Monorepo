@@ -1,6 +1,7 @@
 ---
 name: openspec-superpowers-sdd
 description: Use when creating or discussing an OpenSpec change, starting or resuming implementation, reviewing tasks, handing off development, addressing PR feedback, recovering an archive, or cleaning up a completed change.
+disable-model-invocation: true
 ---
 
 # OpenSpec + Superpowers SDD orchestrator

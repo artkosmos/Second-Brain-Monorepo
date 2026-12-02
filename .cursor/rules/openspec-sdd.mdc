@@ -1,17 +1,9 @@
 ---
-description: OpenSpec and Superpowers SDD workflow
-alwaysApply: true
+description: Applies only when the user explicitly invokes the openspec-sdd skill
+alwaysApply: false
 ---
 
-`openspec/` is the requirements source of truth. Chat and `docs/superpowers/` plans cannot override it.
-
-Roles: analyst/spec author, SDD orchestrator, implementer, task reviewer, final reviewer, and human owner.
-
-Default discovery uses OpenSpec explore. Use brainstorming only for ambiguous or new product/UX work; use grilling only for high-risk, contradictory, public-contract, migration, or security escalation.
-
-Planning and implementation are separate chats. The user manually opens the implementation chat. Strict validation is structural, not human product approval.
-
-Escalate to the human owner for a spec contradiction or change, new scope, sensitive/destructive work, a blocker, or exhausted configured review retries. Local runtime state belongs under ignored `.sdd/`.
+This rule applies solely when the user explicitly invokes the openspec-sdd skill with /openspec-sdd.
 
 Do not use test-driven development. Do not write red-green test cycles. Do not run the full test suite on every sub-agent change. Keep sub-agent driven development and the review loop.
 
