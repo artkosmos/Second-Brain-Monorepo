@@ -7,13 +7,26 @@
 Each change proposal declares an approved execution mode. OpenSpec remains the
 requirements and task source for both paths.
 
+## Retrieval
+
+Read the one section this turn needs. Do not read the rest of this file, and do not re-read a section already used for the active task.
+
+| Turn | Section |
+|---|---|
+| Planning, G1, G2 | Planning and exact gates |
+| Standard-mode implementation | Standard mode |
+| Hard-mode task | Implementation, stable IDs, and checkbox protocol |
+| Tests for that task | SDD tests |
+| G3, G4, PR, archive | G3, G4, PR, and archive sequence |
+| Handoff or blocked session | Handoffs, precedence, and blocked sessions |
+| A state command | The matching row of Exact state commands |
+
 ## Standard mode
 
 Use `standard` for localized, low-risk changes where the full SDD ceremony is
 unnecessary.
 
-1. Read the approved proposal, specs, design, and `tasks.md` under
-   `openspec/changes/<change>/`.
+1. From `openspec instructions apply --change <change> --json`, take the active task's id, description, sourcePath, and line. Read the spec heading that task cites. Read `proposal.md`, `design.md`, or another task only when the active task names a fact that is not in that spec heading.
 2. Follow OpenSpec apply instructions (`openspec instructions apply --change
    <change>` or the repository `openspec-apply-change` skill) to obtain task
    context and progress. Complete tasks in dependency order.
@@ -84,11 +97,7 @@ PR-feedback sessions; it is not a planning-boundary substitute.
 
 ## Implementation, stable IDs, and checkbox protocol
 
-Require `implementation_ready` or `implementation`. Read all `contextFiles`
-from the latest `openspec instructions apply --change <change> --json`, then
-state, then the latest applicable handoff. Apply JSON supplies only
-task/context/progress; never run `openspec-apply-change` as an implementation
-engine. Superpowers `subagent-driven-development` is the sole engine.
+Require `implementation_ready` or `implementation`. From the latest `openspec instructions apply --change <change> --json`, take the active task's id, description, sourcePath, and line, plus state and the latest applicable handoff. Read the spec heading that task cites. Do not read the other contextFiles. Apply JSON supplies task, context, and progress; never run `openspec-apply-change` as an implementation engine. Dispatch with Superpowers `implementer-prompt.md`, then review with `task-reviewer-prompt.md`. Do not read `subagent-driven-development/SKILL.md`. Do not follow or load the writing-plans skill; its red-green steps are disabled by project rule.
 
 The canonical task ID is the number written at the start of the OpenSpec
 checkbox, such as `1.1` or `2.2`. It is not the CLI list position and it does
