@@ -22,7 +22,7 @@ pgAdmin: http://127.0.0.1:5051. Почту и пароль задай сам, в
 
 <!-- openspec: t11-api-docker 2.2 -->
 
-Образ `second-brain-api`: `docker image inspect second-brain-api --format '{{.Size}}'` показывает 275599714 байт.
+Образ `second-brain-api`: `docker image inspect second-brain-api --format '{{.Size}}'` показывает 275673187 байт.
 
 ## Переменные окружения
 

@@ -1,5 +1,5 @@
-# openspec: t11-api-docker 2.1
 # syntax=docker/dockerfile:1
+# openspec: t11-api-docker 2.1
 
 FROM python:3.14-slim-bookworm AS build
 
@@ -22,10 +22,13 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 FROM python:3.14-slim-bookworm AS runtime
 
+RUN groupadd --gid 10001 app \
+    && useradd --uid 10001 --gid 10001 --create-home --home-dir /home/app --shell /usr/sbin/nologin app
+
 WORKDIR /app
 COPY --from=build --chown=10001:10001 /app /app
 ENV PATH="/app/.venv/bin:${PATH}"
-USER 10001
+USER 10001:10001
 
 EXPOSE 8000
 

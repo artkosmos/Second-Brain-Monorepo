@@ -25,8 +25,10 @@ uv run mypy
 | Режим | БД | Как |
 | ----- | -- | --- |
 | API → Supabase | remote + SSL | `.env.supabase` + `make supabase` |
-| тесты | local Docker `:5433` | из корня: `docker compose -f infra/compose.yaml up -d`; в `backend`: `uv run pytest -v` |
+| тесты | local Docker `:5433` | из корня: `docker compose -f infra/compose.yaml up -d postgres`; в `backend`: `uv run pytest -v` |
 | API → local | Docker `notes_app` | `.env` + `make local` |
+
+Полный стек с API на порту 8000 запускается из корня: `docker compose -f infra/compose.yaml up`. Команды `up -d postgres` поднимают только базу для тестов и `make local`.
 
 Тесты **не** гонять в облако. Секреты только в `.env` / `.env.supabase` (gitignore).
 
@@ -57,7 +59,7 @@ JWT_COOKIE_SECURE=false
 ## Тесты
 
 ```bash
-docker compose -f infra/compose.yaml up -d
+docker compose -f infra/compose.yaml up -d postgres
 
 cd backend
 uv run pytest -v
@@ -68,7 +70,7 @@ uv run pytest -v
 ## База / миграции
 
 ```bash
-docker compose -f infra/compose.yaml up -d
+docker compose -f infra/compose.yaml up -d postgres
 
 # local
 cd backend
