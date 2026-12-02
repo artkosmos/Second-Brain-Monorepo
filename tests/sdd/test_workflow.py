@@ -442,11 +442,24 @@ class WorkflowTests(unittest.TestCase):
             "set-task", CHANGE, "another-task", success=False
         )
         self.assertIn("cannot set task while state is blocked", task_switch.stderr)
+        summary = self.repo / "handoff-summary.md"
+        summary.write_text(
+            (
+                "## Done\nRetry limit reached; escalation required.\n\n"
+                "## In progress\nBlocked on human escalation.\n\n"
+                "## Findings\nReview retry limit exhausted.\n\n"
+                "## Open questions\nHow should the active task resume?\n\n"
+                "## Do not redo\nDo not reset retry history without human unblock.\n\n"
+                f"## Artifact pointers\n- openspec/changes/{CHANGE}/tasks.md\n\n"
+                "## Suggested skills\n- openspec-superpowers-sdd\n"
+            ),
+            encoding="utf-8",
+        )
         self.state_command(
             "prepare-handoff",
             CHANGE,
-            "--summary",
-            "Retry limit reached; escalation required.",
+            "--summary-file",
+            str(summary),
             "--next-action",
             "Human owner decides how to resume the active task.",
         )

@@ -70,7 +70,7 @@ repository root, after confirming `.sdd/` is ignored.
 | `unblock` | `python3 scripts/sdd_state.py unblock <change> --next-action "<human-approved action>"` | Only after the human resolves the blocker; it is the only route back to active work. |
 | `set-pr` | `python3 scripts/sdd_state.py set-pr <change> --url <url> --head-sha <sha> [--merged-sha <sha>] [--checks-green]` | Record the feature PR URL and head SHA after the human approved opening it. `archive` later reads merge status from GitHub. |
 | `set-archive` | `python3 scripts/sdd_state.py set-archive <change> [--pr-url <url>] [--head-sha <sha>] [--merged-sha <sha>] --status <pending\|failed\|open\|merged>` | Deterministic archive CI status or a recorded archive failure. |
-| `prepare-handoff` | `python3 scripts/sdd_state.py prepare-handoff <change> --summary "<branch, commit, diff, tasks, checks, findings, blockers>" --next-action "<exact next action>"` | Unfinished implementation, review, or PR-feedback session; also allowed while blocked. |
+| `prepare-handoff` | `python3 scripts/sdd_state.py prepare-handoff <change> --summary-file <path.md> --next-action "<exact next action>"` | Unfinished implementation, review, or PR-feedback session; also allowed while blocked. `--summary-file` must contain exactly these non-empty sections in order: `## Done`, `## In progress`, `## Findings`, `## Open questions`, `## Do not redo`, `## Artifact pointers`, `## Suggested skills`. Reference specs/evidence by path; do not copy requirements. |
 | `archive` | `python3 scripts/sdd_state.py archive <change>` | Manual, after the human asks to archive. Reads the feature PR URL from state, asks GitHub if it is merged, moves the change with OpenSpec, commits that locally, and deletes `.sdd/<change>`. `cleanup` is the same command. |
 
 ## Planning and exact gates
@@ -299,9 +299,11 @@ validation, staging, and exact tree comparison.
 ## Handoffs, precedence, and blocked sessions
 
 The utility alone generates
-`.sdd/<change>/handoffs/<timestamp>.md`. Its summary must include branch,
-commit, diff, completed tasks, active task, checks, findings, blockers, and
-one exact next action.
+`.sdd/<change>/handoffs/<timestamp>.md` from a schema `--summary-file` plus
+state. The summary file must include the fixed sections above (Done through
+Suggested skills). The utility appends active task, gates/evidence, blockers,
+and one exact `--next-action`. The written handoff is non-authoritative and
+must not change scope.
 
 Precedence is exact: `openspec/` > `workflow-state.yaml` > latest applicable
 handoff > chat. A handoff never changes scope. Under deadline pressure the

@@ -72,9 +72,10 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
   `design.md` or `decision-log.md` only for a trade-off the spec does not
   state. There is no separate ID index. PRs with `OpenSpec-Change: none` add
   no marker.
-- Before ending unfinished implementation/review, run `prepare-handoff` with
-  branch/commit/diff, completed and active tasks, checks, findings, blockers,
-  and one exact next action.
+- Before ending unfinished implementation/review, write a schema
+  `--summary-file` (`## Done` … `## Suggested skills`, all non-empty; link
+  artifacts, do not copy requirements), then run `prepare-handoff` with that
+  file and one exact `--next-action`.
 
 ## Common mistakes
 
