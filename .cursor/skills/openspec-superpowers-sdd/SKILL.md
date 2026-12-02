@@ -1,6 +1,7 @@
 ---
 name: openspec-superpowers-sdd
 description: Use when creating or discussing an OpenSpec change, starting or resuming implementation, reviewing tasks, handing off development, addressing PR feedback, recovering an archive, or cleaning up a completed change.
+disable-model-invocation: true
 ---
 
 # OpenSpec + Superpowers SDD orchestrator
@@ -31,7 +32,7 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 | Discovery | Default to OpenSpec explore; use brainstorming only for new or ambiguous product/UX work; use grilling only for high-risk, contradictory, migration, public-contract, or auth/security escalation. |
 | Planning | Author proposal/spec/design/tasks; record material decisions and sources in `openspec/changes/<change>/decision-log.md`; run strict validation before G1; initialize local state and set G1 only in discovery/planning with evidence. |
 | Approval | In planning, set G2 only after explicit human approval, transition to `implementation_ready`, and ask the user to open a new implementation chat. Planning interruption/boundary intentionally uses authoritative OpenSpec artifacts plus state—not a prose handoff, which could become stale competing requirements. |
-| Implementation | Require `implementation_ready` or `implementation`; read state, latest applicable handoff, and every OpenSpec `contextFiles`; follow the hard-mode sections in `execution-contract.md`. |
+| Implementation | Require `implementation_ready` or `implementation`. Read the contract section "Implementation, stable IDs, and checkbox protocol" only. From the latest apply JSON, keep the active task. Read the spec section that task cites. Follow that contract section for dispatch and review. |
 | Verification | Pass G3 only in implementation through real OpenSpec completion checks and the exact `progress.md` ledger format; transition to `verification`; only there may exact final-review verdicts and verification evidence pass G4 before `pr_open`. |
 | PR feedback | Preserve PR metadata/history; unresolved feedback transitions `pr_open -> implementation`, invalidating G3/G4. Run the normal task/review/retry/checkbox/evidence loop, then fresh G3, verification, fresh G4, and return to `pr_open`. |
 | Archive | After the human asks to archive and the feature PR is merged, `archive` moves the change with OpenSpec, commits, and deletes `.sdd/<change>`. Then offer a merge request for that branch. Push and `gh pr create` only if the human says yes. |
@@ -49,7 +50,9 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
   and update the exact task checkbox. Never run its generated
   `openspec-apply-change` loop as a second implementation engine.
 - Implementation and review always use Superpowers
-  `subagent-driven-development`.
+  `subagent-driven-development`. Do not load `writing-plans` or
+  `test-driven-development` unless the active OpenSpec task explicitly
+  requires that skill.
 - Speed or deadlines never bypass review, retries, gates, or escalation.
 - After clean review, verify and update the exact OpenSpec checkbox, confirm
   apply progress, and append evidence before `complete-task` clears state.
@@ -63,10 +66,12 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
   Never reuse a stale pass after fixes.
 - Do not change/relax the spec, absorb scope, resolve a spec conflict, continue
   blocked work, mutate main during archive failure, or delete `.sdd` early.
-- Before changing behavior in code marked `openspec: <change-id>`, read that
-  change's `specs/`, `design.md`, and `decision-log.md` under
-  `openspec/changes/<change-id>/` or `openspec/changes/archive/`. There is no
-  separate ID index. PRs with `OpenSpec-Change: none` add no marker.
+- Before changing behavior in code marked `openspec: <change-id>`, read the
+  spec section that states the behavior you are changing, under
+  `openspec/changes/<change-id>/specs/` or `openspec/changes/archive/`. Open
+  `design.md` or `decision-log.md` only for a trade-off the spec does not
+  state. There is no separate ID index. PRs with `OpenSpec-Change: none` add
+  no marker.
 - Before ending unfinished implementation/review, run `prepare-handoff` with
   branch/commit/diff, completed and active tasks, checks, findings, blockers,
   and one exact next action.
@@ -81,5 +86,4 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 - Calling G3 from a green aggregate check without per-task evidence.
 - Auto-resolving archive conflicts or archiving before GitHub shows the feature PR merged.
 
-Read [execution-contract.md](execution-contract.md) before hard-mode implementation, resume, review, handoff, or
-archive actions. For `standard` changes, follow the standard-mode section there instead of this skill's state machine.
+Read one section of [execution-contract.md](execution-contract.md): Implementation for a task, "G3, G4, PR, and archive sequence" for verification or archive, "Handoffs, precedence, and blocked sessions" for a handoff, "Planning and exact gates" for planning, "Standard mode" for a standard change. Do not read the rest of the file in the same turn.

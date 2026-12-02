@@ -1,14 +1,10 @@
 ---
-description: OpenSpec and Superpowers SDD workflow
-alwaysApply: true
+description: Applies only when the user explicitly invokes the openspec-sdd skill
+alwaysApply: false
 ---
 
-`openspec/` is the requirements source of truth. Chat and `docs/superpowers/` plans cannot override it.
+This rule applies solely when the user explicitly invokes the openspec-sdd skill with /openspec-sdd.
 
-Roles: analyst/spec author, SDD orchestrator, implementer, task reviewer, final reviewer, and human owner.
+Do not use test-driven development. Do not write red-green test cycles. Do not run the full test suite on every sub-agent change. Keep sub-agent driven development and the review loop.
 
-Default discovery uses OpenSpec explore. Use brainstorming only for ambiguous or new product/UX work; use grilling only for high-risk, contradictory, public-contract, migration, or security escalation.
-
-Planning and implementation are separate chats. The user manually opens the implementation chat. Strict validation is structural, not human product approval.
-
-Escalate to the human owner for a spec contradiction or change, new scope, sensitive/destructive work, a blocker, or exhausted configured review retries. Local runtime state belongs under ignored `.sdd/`.
+Context retrieval: read only the section of `.cursor/skills/openspec-superpowers-sdd/execution-contract.md` for the current phase. Do not read that file whole. Do not read `skills/subagent-driven-development/SKILL.md`, `using-git-worktrees`, or `finishing-a-development-branch` up front. Load `writing-plans` or `test-driven-development` only when the active task explicitly requires that skill. Hard-mode dispatch uses `implementer-prompt.md` and `task-reviewer-prompt.md` only; the final review uses `requesting-code-review/code-reviewer.md` once. From `openspec instructions apply --json`, keep the active task's id, description, sourcePath, and line. Read a spec or design section only when that task cites it. Do not read proposal, design, tasks, or the decision log up front.
