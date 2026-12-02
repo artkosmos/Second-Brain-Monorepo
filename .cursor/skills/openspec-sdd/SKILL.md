@@ -31,4 +31,4 @@ Ask the user to choose `standard` or `hard`. Mention the mode already written in
 
 **standard.** Follow `.agents/skills/openspec-apply-change/SKILL.md`. OpenSpec apply is the engine. Do not start subagent-driven development.
 
-**hard.** Follow `.cursor/skills/openspec-superpowers-sdd/SKILL.md` and only the current section of `.cursor/skills/openspec-superpowers-sdd/execution-contract.md`. Superpowers `subagent-driven-development` is the engine: one implementer, then one task reviewer, and one final review. Do not use test-driven development. Do not write red-green cycles. Do not follow or load `writing-plans`; that block in the execution contract stays in force. Do not run the full test suite on every sub-agent change.
+**hard.** Follow `.cursor/skills/openspec-superpowers-sdd/SKILL.md` and only the current section of `.cursor/skills/openspec-superpowers-sdd/execution-contract.md`. Superpowers `subagent-driven-development` is the engine: one implementer, then one task reviewer, and one final review.
