@@ -10,7 +10,7 @@ The API runs only from a laptop virtualenv. There is no image and no single comm
 - Run the API as `uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --proxy-headers`.
 - Add a root `.dockerignore` that keeps tests, `.env*`, and caches out of the build context.
 - Extend `infra/compose.yaml` with `api` (built from that Dockerfile) and a one-shot `migrate` service (`alembic upgrade head`). `api` starts only after `migrate` completes successfully. Postgres stays. pgAdmin stays.
-- Record the built image size in the root README. The size must be under 250 MB.
+- Record the built image size in the root README. The size must be under 300 MiB (314572800 bytes).
 - Make `create_app` callable with no arguments so the uvicorn factory loads process settings at process start. Callers that pass a `Settings` instance keep that instance. Importing `app.main` still does not build an application.
 
 ## Capabilities

@@ -18,6 +18,10 @@ Postgres слушает `localhost:5433`. База, пользователь и 
 
 pgAdmin: http://127.0.0.1:5051. Почту и пароль задай сам, в репозиторий их не клади.
 
+<!-- openspec: t11-api-docker 2.2 -->
+
+Образ `second-brain-api`: `docker image inspect second-brain-api --format '{{.Size}}'` показывает 275599552 байт.
+
 ## Переменные окружения
 
 Локальный `backend/.env`:

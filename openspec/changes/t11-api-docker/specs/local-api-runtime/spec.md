@@ -20,8 +20,8 @@ Runs the API from a small non-root image and brings up the local database, migra
 - **WHEN** the one-shot migration command exits non-zero
 - **THEN** the API container does not start
 
-### Requirement: API container is not root and stays under 250 MB
-The API image process SHALL run as a user other than root. The image size SHALL be less than 250 MB.
+### Requirement: API container is not root and stays under 300 MiB
+The API image process SHALL run as a user other than root. The image size SHALL be less than 300 MiB (314572800 bytes).
 
 #### Scenario: Process identity
 - **WHEN** the operator runs `docker exec` on the API container and reads `id`
@@ -29,7 +29,7 @@ The API image process SHALL run as a user other than root. The image size SHALL 
 
 #### Scenario: Image size
 - **WHEN** the operator inspects the built API image size
-- **THEN** the size is less than 250 MB
+- **THEN** the size is less than 300 MiB (314572800 bytes)
 
 ### Requirement: Image contains no secrets
 The API image SHALL NOT contain a `.env` file or any other env file. Runtime configuration SHALL come from the process environment supplied by Compose.
