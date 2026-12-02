@@ -845,12 +845,41 @@ def git_command(root: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-def publish_archive(root: Path, change: str, feature_sha: str) -> str:
-    """Move the change into the archive, commit it, and open the archive PR."""
-    git_command(root, "rev-parse", "--verify", "HEAD")
-    base = git_command(root, "rev-parse", "--abbrev-ref", "HEAD")
-    branch = f"openspec/archive-{change}-{feature_sha[:12]}"
-    git_command(root, "switch", "-c", branch)
+def archive_branch_name(change: str, feature_sha: str) -> str:
+    return f"openspec/archive-{change}-{feature_sha[:12]}"
+
+
+def git_ref_exists(root: Path, ref: str) -> bool:
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", ref],
+            cwd=root,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except OSError as error:
+        raise StateError("git executable unavailable") from error
+    return result.returncode == 0
+
+
+def archive_base_branch(root: Path, branch: str) -> str:
+    parent = git_command(root, "rev-parse", "HEAD^")
+    listed = git_command(
+        root,
+        "for-each-ref",
+        "--points-at",
+        parent,
+        "--format=%(refname:short)",
+        "refs/heads",
+    )
+    bases = [name for name in listed.splitlines() if name and name != branch]
+    if len(bases) != 1:
+        raise StateError("archive base branch is ambiguous")
+    return bases[0]
+
+
+def commit_archive(root: Path, change: str, feature_sha: str) -> None:
     script = Path(__file__).resolve().parent / "openspec_archive.py"
     try:
         archived = subprocess.run(
@@ -884,40 +913,49 @@ def publish_archive(root: Path, change: str, feature_sha: str) -> str:
         "-m",
         f"Feature-Merge-SHA: {feature_sha}",
     )
-    git_command(root, "push", "-u", "origin", "HEAD")
-    try:
-        created = subprocess.run(
-            [
-                "gh", "pr", "create", "--base", base, "--head", branch,
-                "--title", f"chore(openspec): archive {change}",
-                "--body", f"Archives `{change}` after its feature pull request merged.\n",
-            ],
-            cwd=root,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-    except OSError as error:
-        raise StateError("gh executable unavailable") from error
-    if created.returncode:
-        raise StateError("cannot create archive pull request")
-    url = created.stdout.strip()
-    if not url:
-        raise StateError("gh did not return an archive pull request URL")
-    return url
 
 
-def command_archive(args: argparse.Namespace, root: Path) -> None:
-    directory = change_path(root, args.change)
-    tombstone = cleanup_tombstone(root, args.change)
+def prepare_archive(root: Path, change: str, feature_sha: str) -> dict[str, str]:
+    """Commit the archive locally. Do not push or open a pull request."""
+    git_command(root, "rev-parse", "--verify", "HEAD")
+    branch = archive_branch_name(change, feature_sha)
+    active = root / "openspec" / "changes" / change
+    if git_ref_exists(root, f"refs/heads/{branch}"):
+        git_command(root, "switch", branch)
+        message = git_command(root, "log", "-1", "--format=%B")
+        if active.exists() or f"chore(openspec): archive {change}" not in message:
+            if not active.exists():
+                raise StateError("archive command produced no staged OpenSpec changes")
+            commit_archive(root, change, feature_sha)
+        base = archive_base_branch(root, branch)
+    else:
+        current = git_command(root, "rev-parse", "--abbrev-ref", "HEAD")
+        if current in ("HEAD", branch) or not current:
+            raise StateError("archive requires a named feature branch")
+        git_command(root, "switch", "-c", branch)
+        if not active.exists():
+            raise StateError("archive command produced no staged OpenSpec changes")
+        commit_archive(root, change, feature_sha)
+        base = current
+    commit = git_command(root, "rev-parse", "HEAD")
+    message = git_command(root, "log", "-1", "--format=%B")
+    if f"chore(openspec): archive {change}" not in message:
+        raise StateError("archive command produced no staged OpenSpec changes")
+    return {"base": base, "branch": branch, "commit": commit}
+
+
+def release_tombstone(directory: Path, tombstone: Path) -> bool:
+    """Finish a leftover cleanup, or report that no active state remains."""
     if tombstone.exists():
         if directory.exists():
             raise StateError("cleanup tombstone conflicts with active state")
         remove_tombstone(tombstone)
-        return
-    if not directory.exists():
-        return
-    path, state = load_state(root, args.change)
+        return True
+    return not directory.exists()
+
+
+def require_archive_ready(root: Path, change: str) -> tuple[Path, dict[str, Any], str]:
+    path, state = load_state(root, change)
     if state["status"] == "blocked" or state["active_task"] is not None:
         raise StateError("archive requires an idle active change")
     if state["stage"] not in ("pr_open", "awaiting_archive", "archived"):
@@ -927,18 +965,32 @@ def command_archive(args: argparse.Namespace, root: Path) -> None:
     feature_url = state["pull_request"]["url"]
     if not feature_url:
         raise StateError("feature pull request URL is required")
-    feature_sha = github_pull_request(feature_url)
-    archive_url = publish_archive(root, args.change, feature_sha)
-    state["stage"] = "archived"
-    state["pull_request"]["merged_sha"] = feature_sha
-    state["archive"]["pr_url"] = archive_url
-    state["archive"]["status"] = "open"
+    return path, state, github_pull_request(feature_url)
+
+
+def finish_archived(
+    path: Path, state: dict[str, Any], directory: Path, tombstone: Path,
+) -> None:
     save_state(path, state)
     try:
         os.replace(directory, tombstone)
     except OSError as error:
         raise StateError("cleanup preparation failed") from error
     remove_tombstone(tombstone)
+
+
+def command_archive(args: argparse.Namespace, root: Path) -> None:
+    directory = change_path(root, args.change)
+    tombstone = cleanup_tombstone(root, args.change)
+    if release_tombstone(directory, tombstone):
+        return
+    path, state, feature_sha = require_archive_ready(root, args.change)
+    request = prepare_archive(root, args.change, feature_sha)
+    finish_archived(path, state, directory, tombstone)
+    print(
+        f"archived {args.change} commit {request['commit']} "
+        f"on {request['branch']} from {request['base']}"
+    )
 
 
 def command_cleanup(args: argparse.Namespace, root: Path) -> None:

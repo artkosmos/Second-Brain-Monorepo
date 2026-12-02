@@ -34,7 +34,7 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 | Implementation | Require `implementation_ready` or `implementation`; read state, latest applicable handoff, and every OpenSpec `contextFiles`; follow the hard-mode sections in `execution-contract.md`. |
 | Verification | Pass G3 only in implementation through real OpenSpec completion checks and the exact `progress.md` ledger format; transition to `verification`; only there may exact final-review verdicts and verification evidence pass G4 before `pr_open`. |
 | PR feedback | Preserve PR metadata/history; unresolved feedback transitions `pr_open -> implementation`, invalidating G3/G4. Run the normal task/review/retry/checkbox/evidence loop, then fresh G3, verification, fresh G4, and return to `pr_open`. |
-| Archive | Preserve `.sdd/<change>` through PR feedback. CI does not create archive branches or archive PRs. After the feature PR is merged, run `python3 scripts/sdd_state.py archive <change>`. |
+| Archive | After the human asks to archive and the feature PR is merged, `archive` moves the change with OpenSpec, commits, and deletes `.sdd/<change>`. Then offer a merge request for that branch. Push and `gh pr create` only if the human says yes. |
 
 ## Non-negotiable rules
 

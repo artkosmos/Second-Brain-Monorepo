@@ -28,7 +28,18 @@ operations:
       - >-
         Mark each new or changed unit or module with `openspec: <change-id> <task-id>`.
         Leave older markers. Do not copy the spec into code.
+      - >-
+        Run `tests/sdd` only for the module a task changed. Full
+        `python3 -m unittest discover -s tests/sdd` belongs in CI and once at
+        G4, not before every commit. Product tasks do not run `tests/sdd`.
+      - >-
+        Do not push or open a feature pull request until the human explicitly
+        says yes in this chat.
   archive:
     guidance:
-      - Archive only after the feature PR is merged and checks are green.
+      - Archive only after the feature PR is merged, checks are green, and the human asks to archive.
+      - >-
+        `archive` moves the change with OpenSpec, commits locally, and deletes
+        `.sdd/<change>`. Then offer a merge request. Push and `gh pr create`
+        only if the human says yes.
       - Do not resolve specification conflicts automatically.

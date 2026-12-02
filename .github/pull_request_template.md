@@ -6,8 +6,9 @@ OpenSpec-Change: <change-id-or-none>
 
 <!--
 Feature PRs for OpenSpec work must replace the placeholder with one active
-change ID. Use "none" only when this PR has no OpenSpec change. Archive PRs
-are opened by `scripts/sdd_state.py archive` and do not use this marker.
+change ID. Use "none" only when this PR has no OpenSpec change. An archive
+merge request is offered after `scripts/sdd_state.py archive` finishes, and
+opened only if the human says yes. It does not use this marker.
 -->
 
 <!-- openspec: add-execution-modes-and-task-commits 3.1 -->

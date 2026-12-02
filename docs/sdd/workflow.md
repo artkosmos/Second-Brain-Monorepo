@@ -150,8 +150,7 @@ additional guards:
   while PR metadata/history is retained.
 - `pr_open -> awaiting_archive`: no active task, active status, fresh passed
   G4, and a recorded feature PR URL.
-- `archived` is not a manual transition. `cleanup` sets it after GitHub reports
-  both pull requests merged and the change files are in `openspec/changes/archive/`.
+- `archived` is not a manual transition. `archive` deletes `.sdd/<change>` after the local archive commit. It does not wait for an archive pull request.
 
 `archived -> cleanup_done` is logical only. Cleanup deletes the local state,
 so `cleanup_done` is never written to it.
@@ -173,13 +172,18 @@ destructive action, unresolved blocker, or retry exhaustion.
 
 ## PR, archive, failure, and cleanup
 
-After G4, open the feature PR and record its URL and head SHA with `set-pr`.
-Nothing archives the change automatically. When that feature PR is merged, run
-`python3 scripts/sdd_state.py archive <change>`. The command reads the recorded
-URL, asks GitHub if the PR is merged, and otherwise leaves state untouched. If
-it is merged, the command moves the change into `openspec/changes/archive/`,
-commits that move, opens the archive PR, marks the local stage `archived`, and
-deletes `.sdd/<change>`.
+After G4, stop. Ask whether to open the feature PR. Push, `gh pr create`,
+`transition pr_open`, and `set-pr` run only after an explicit yes in this chat.
+The same stop applies before any feature or archive pull request, in standard
+mode and on every later stage.
+
+Nothing archives the change automatically. When the human asks to archive and
+that feature PR is merged, run `python3 scripts/sdd_state.py archive <change>`.
+The command reads the recorded URL, asks GitHub if the PR is merged, and
+otherwise leaves state untouched. If it is merged, OpenSpec moves the change
+into `openspec/changes/archive/`, the command commits that move locally, and
+deletes `.sdd/<change>`. Then offer a merge request for the printed branch.
+Push and `gh pr create` only if the human says yes.
 
 Unresolved PR feedback cannot be worked directly in `pr_open`. Transition back
 to implementation, then use the same single-flight implementer, reviewer,
@@ -192,9 +196,13 @@ A feature PR for an OpenSpec change uses `OpenSpec-Change: <change-id>` once.
 use that marker; the change id is already in the archive commit.
 
 GitHub Actions runs **Quality gates** for pull requests, pushes to `main`, and
-explicit dispatches. It validates OpenSpec/SDS artifacts, backend static
-checks, and frontend linting. It does not create archive branches or archive
-pull requests.
+explicit dispatches. It validates OpenSpec/SDS artifacts, runs
+`python3 -m unittest discover -s tests/sdd`, and runs backend static checks
+and frontend linting. That SDD suite also runs once as G4 evidence when the
+change touches the SDD scripts or `tests/sdd`. It does not run before each
+task commit, and pre-commit does not run it. A task runs the test module for
+the files it changed. Product tasks do not run `tests/sdd`. CI does not create
+archive branches or archive pull requests.
 
 The archive command works on
 `openspec/archive-<change>-<feature-merge-short-sha>`, never directly on
@@ -207,9 +215,9 @@ record evidence/reason, remediate, and re-run the applicable review or
 verification. Commands are safe to retry when their preconditions still hold;
 `archive` is idempotent after it succeeds. A second run finds no local state and
 does nothing. It refuses while GitHub says the feature PR is not merged, and
-then changes nothing. It atomically renames validated state to a deterministic cleanup
-tombstone before recursive deletion; a later cleanup retry finishes deleting
-that tombstone after a deletion failure.
+then changes nothing. It atomically renames the state directory to a
+deterministic cleanup tombstone before recursive deletion; a later retry
+finishes deleting that tombstone after a deletion failure.
 
 ## Code markers
 
@@ -244,7 +252,8 @@ utility refuses to operate otherwise. Git tracks this workflow document, the
 dependency-free utility, and its tests. It does not track state files,
 handoffs, or sample changes.
 
-At the next local session for a change whose feature PR may be merged, run
-`python3 scripts/sdd_state.py archive <change>`. It uses the feature PR URL
-already stored in that change's state. Create a remediation branch from `main`
-only after a human resolves an archive failure.
+At the next local session, archive only when the human asks. `archive` uses
+the feature PR URL already stored in that change's state. OpenSpec moves the
+change, the command commits, and `.sdd/<change>` is deleted. Then offer a
+merge request. Create a remediation branch from `main` only after a human
+resolves an archive failure.
