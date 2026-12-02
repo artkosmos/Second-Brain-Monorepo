@@ -50,9 +50,7 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
   and update the exact task checkbox. Never run its generated
   `openspec-apply-change` loop as a second implementation engine.
 - Implementation and review always use Superpowers
-  `subagent-driven-development`. Do not load `writing-plans` or
-  `test-driven-development` unless the active OpenSpec task explicitly
-  requires that skill.
+  `subagent-driven-development`.
 - Speed or deadlines never bypass review, retries, gates, or escalation.
 - After clean review, verify and update the exact OpenSpec checkbox, confirm
   apply progress, and append evidence before `complete-task` clears state.

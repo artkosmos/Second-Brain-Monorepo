@@ -97,7 +97,7 @@ PR-feedback sessions; it is not a planning-boundary substitute.
 
 ## Implementation, stable IDs, and checkbox protocol
 
-Require `implementation_ready` or `implementation`. From the latest `openspec instructions apply --change <change> --json`, take the active task's id, description, sourcePath, and line, plus state and the latest applicable handoff. Read the spec heading that task cites. Do not read the other contextFiles. Apply JSON supplies task, context, and progress; never run `openspec-apply-change` as an implementation engine. Dispatch with Superpowers `implementer-prompt.md`, then review with `task-reviewer-prompt.md`. Do not read `subagent-driven-development/SKILL.md`. Do not follow or load the writing-plans skill; its red-green steps are disabled by project rule.
+Require `implementation_ready` or `implementation`. From the latest `openspec instructions apply --change <change> --json`, take the active task's id, description, sourcePath, and line, plus state and the latest applicable handoff. Read the spec heading that task cites. Do not read the other contextFiles. Apply JSON supplies task, context, and progress; never run `openspec-apply-change` as an implementation engine. Dispatch with Superpowers `implementer-prompt.md`, then review with `task-reviewer-prompt.md`. Do not read `subagent-driven-development/SKILL.md`. TDD and writing-plans red-green steps are disabled by the always-on project rule `.cursor/rules/no-tdd.mdc`.
 
 The canonical task ID is the number written at the start of the OpenSpec
 checkbox, such as `1.1` or `2.2`. It is not the CLI list position and it does
