@@ -161,10 +161,13 @@ Planning to implementation always requires a manually opened new chat. The
 approved planning artifacts plus local state are the contract; a prose handoff
 summary is not a substitute.
 
-During development or review interruptions, run `prepare-handoff`. It records
-completed work, active task, gates/evidence, blockers, and the continuation
-point in a timestamped local Markdown file, then updates `next_action`.
-Resume by reading the spec first, then state, then that handoff.
+During development or review interruptions, run `prepare-handoff` with a
+schema `--summary-file` (`## Done`, `## In progress`, `## Findings`,
+`## Open questions`, `## Do not redo`, `## Artifact pointers`,
+`## Suggested skills`) and `--next-action`. The utility validates those
+sections, appends active task, gates/evidence, and blockers into a
+timestamped local Markdown file, then updates `next_action`. Resume by
+reading the spec first, then state, then that handoff.
 
 Mandatory human escalation is required for a spec contradiction or change,
 new scope, migration, public contract change, authentication/security work,

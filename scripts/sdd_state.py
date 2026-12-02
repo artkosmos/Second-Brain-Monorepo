@@ -29,10 +29,56 @@ ROLES = (
     "analyst_spec_author", "sdd_orchestrator", "implementer",
     "task_reviewer", "final_reviewer", "human_owner",
 )
+HANDOFF_SUMMARY_SECTIONS = (
+    "Done",
+    "In progress",
+    "Findings",
+    "Open questions",
+    "Do not redo",
+    "Artifact pointers",
+    "Suggested skills",
+)
+HANDOFF_PRECEDENCE_BANNER = (
+    "Non-authoritative. Precedence: `openspec/` > `workflow-state.yaml` > "
+    "this handoff > chat. A handoff never changes scope."
+)
+HANDOFF_SECTION_HEADING = re.compile(r"^## (.+?)\s*$", re.MULTILINE)
 
 
 class StateError(Exception):
     """An expected command error."""
+
+
+def validate_handoff_summary(text: str) -> str:
+    """Require the fixed schema sections, in order, each with a non-empty body."""
+    matches = list(HANDOFF_SECTION_HEADING.finditer(text))
+    expected = list(HANDOFF_SUMMARY_SECTIONS)
+    found = [match.group(1).strip() for match in matches]
+    if found != expected:
+        raise StateError(
+            "handoff summary sections must be exactly "
+            + ", ".join(f"## {name}" for name in expected)
+            + " in that order"
+        )
+    preamble = text[: matches[0].start()].strip()
+    if preamble:
+        raise StateError("handoff summary must start with ## Done")
+    for index, match in enumerate(matches):
+        start = match.end()
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
+        if not text[start:end].strip():
+            raise StateError(
+                f"handoff summary section empty: ## {match.group(1).strip()}"
+            )
+    return text.strip() + "\n"
+
+
+def load_handoff_summary(path: Path) -> str:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise StateError(f"cannot read handoff summary file: {path}") from error
+    return validate_handoff_summary(text)
 
 
 def now() -> str:
@@ -770,6 +816,7 @@ def command_set_archive(args: argparse.Namespace, root: Path) -> None:
 
 def command_prepare_handoff(args: argparse.Namespace, root: Path) -> None:
     path, state = load_state(root, args.change)
+    summary = load_handoff_summary(Path(args.summary_file))
     timestamp = now()
     gates = "\n".join(
         f"- {name.upper()}: {item['status']} — {item['evidence']}"
@@ -778,7 +825,9 @@ def command_prepare_handoff(args: argparse.Namespace, root: Path) -> None:
     blockers = "\n".join(f"- {blocker}" for blocker in state["blockers"]) or "- None"
     content = (
         f"# SDD handoff: {args.change}\n\n"
-        f"Created: {timestamp}\n\n## Completed work\n{args.summary}\n\n"
+        f"{HANDOFF_PRECEDENCE_BANNER}\n\n"
+        f"Created: {timestamp}\n\n"
+        f"{summary}\n"
         f"## Active task\n{state['active_task'] or 'None'}\n\n"
         f"## Evidence and gates\n{gates}\n\n## Blockers\n{blockers}\n\n"
         f"## Continuation point\n{args.next_action}\n"
@@ -1063,7 +1112,14 @@ def parser() -> argparse.ArgumentParser:
     archive.add_argument("--status", choices=("pending", "failed", "open", "merged"), default="pending")
     handoff = commands.add_parser("prepare-handoff")
     handoff.add_argument("change")
-    handoff.add_argument("--summary", required=True)
+    handoff.add_argument(
+        "--summary-file",
+        required=True,
+        help=(
+            "Markdown file with required sections in order: "
+            + ", ".join(f"## {name}" for name in HANDOFF_SUMMARY_SECTIONS)
+        ),
+    )
     handoff.add_argument("--next-action", required=True)
     archive = commands.add_parser("archive")
     archive.add_argument("change")

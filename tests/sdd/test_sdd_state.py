@@ -119,6 +119,33 @@ class SddStateTests(unittest.TestCase):
         path.write_text(content, encoding="utf-8")
         return path
 
+    def handoff_summary_file(
+        self,
+        *,
+        done: str = "Implemented parser.",
+        in_progress: str = "None.",
+        findings: str = "None.",
+        open_questions: str = "None.",
+        do_not_redo: str = "None.",
+        artifact_pointers: str = "- openspec/changes/demo/tasks.md",
+        suggested_skills: str = "- openspec-superpowers-sdd",
+        name: str = "handoff-summary.md",
+    ) -> Path:
+        path = self.repo / name
+        path.write_text(
+            (
+                f"## Done\n{done}\n\n"
+                f"## In progress\n{in_progress}\n\n"
+                f"## Findings\n{findings}\n\n"
+                f"## Open questions\n{open_questions}\n\n"
+                f"## Do not redo\n{do_not_redo}\n\n"
+                f"## Artifact pointers\n{artifact_pointers}\n\n"
+                f"## Suggested skills\n{suggested_skills}\n"
+            ),
+            encoding="utf-8",
+        )
+        return path
+
     def commit_task_trailer(self, change: str, task_id: str) -> None:
         marker = f"OpenSpec-Task: {change}#{task_id}"
         history = subprocess.run(
@@ -352,11 +379,12 @@ class SddStateTests(unittest.TestCase):
         )
         self.assertEqual(self.state()["active_task"], "task-1")
         self.command("show", "demo")
+        summary = self.handoff_summary_file(done="Blocked task.")
         self.command(
             "prepare-handoff",
             "demo",
-            "--summary",
-            "Blocked task.",
+            "--summary-file",
+            str(summary),
             "--next-action",
             "Obtain a human decision.",
         )
@@ -747,25 +775,79 @@ class SddStateTests(unittest.TestCase):
         self.initialize_to_implementation()
         self.command("set-task", "demo", "task-2")
         self.command("block", "demo", "waiting for decision")
+        summary = self.handoff_summary_file(
+            done="Implemented parser.",
+            open_questions="waiting for decision",
+            artifact_pointers="- openspec/changes/demo/tasks.md",
+            suggested_skills="- openspec-superpowers-sdd",
+        )
         self.command(
             "prepare-handoff",
             "demo",
-            "--summary",
-            "Implemented parser.",
+            "--summary-file",
+            str(summary),
             "--next-action",
             "Resolve decision.",
         )
         handoffs = list((self.repo / ".sdd" / "demo" / "handoffs").glob("*.md"))
         self.assertEqual(len(handoffs), 1)
         content = handoffs[0].read_text(encoding="utf-8")
-        for text in ("Implemented parser.", "task-2", "waiting for decision", "Resolve decision."):
+        for text in (
+            "Non-authoritative",
+            "Implemented parser.",
+            "## Suggested skills",
+            "openspec-superpowers-sdd",
+            "task-2",
+            "waiting for decision",
+            "Resolve decision.",
+        ):
             self.assertIn(text, content)
         self.assertEqual(self.state()["next_action"], "Resolve decision.")
+
+    def test_prepare_handoff_rejects_missing_or_empty_sections(self) -> None:
+        self.command("init", "demo")
+        missing = self.repo / "bad-summary.md"
+        missing.write_text("## Done\nOnly one section.\n", encoding="utf-8")
+        result = self.command(
+            "prepare-handoff",
+            "demo",
+            "--summary-file",
+            str(missing),
+            "--next-action",
+            "Fix summary.",
+            success=False,
+        )
+        self.assertIn("handoff summary sections must be exactly", result.stderr)
+
+        empty = self.repo / "empty-section.md"
+        empty.write_text(
+            (
+                "## Done\nDone.\n\n"
+                "## In progress\nNone.\n\n"
+                "## Findings\n\n"
+                "## Open questions\nNone.\n\n"
+                "## Do not redo\nNone.\n\n"
+                "## Artifact pointers\n- path\n\n"
+                "## Suggested skills\n- skill\n"
+            ),
+            encoding="utf-8",
+        )
+        empty_result = self.command(
+            "prepare-handoff",
+            "demo",
+            "--summary-file",
+            str(empty),
+            "--next-action",
+            "Fix summary.",
+            success=False,
+        )
+        self.assertIn("handoff summary section empty: ## Findings", empty_result.stderr)
 
     def test_prepare_handoff_rolls_back_when_state_write_fails(self) -> None:
         self.command("init", "demo")
         original_state = self.state_path().read_text(encoding="utf-8")
         real_atomic_write = SDD_STATE.atomic_write
+        summary = self.handoff_summary_file(done="Completed work.")
 
         def fail_state_write(path: Path, text: str) -> None:
             if path == self.state_path():
@@ -773,7 +855,9 @@ class SddStateTests(unittest.TestCase):
             real_atomic_write(path, text)
 
         args = SDD_STATE.argparse.Namespace(
-            change="demo", summary="Completed work.", next_action="Resume work."
+            change="demo",
+            summary_file=str(summary),
+            next_action="Resume work.",
         )
         with (
             mock.patch.object(SDD_STATE, "atomic_write", side_effect=fail_state_write),
