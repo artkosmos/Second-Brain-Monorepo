@@ -2,6 +2,7 @@
 # openspec: t03-feature-modules 2.3
 # openspec: t03-feature-modules 4.1
 # openspec: t03-feature-modules 4.3
+# openspec: t11-api-docker 1.1
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -29,7 +30,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-def create_app(settings: Settings) -> FastAPI:
+def create_app(settings: Settings | None = None) -> FastAPI:
+    if settings is None:
+        settings = load_settings()
     application = FastAPI(title="Fast API", version="0.1.0", lifespan=lifespan)
     engine, session_factory = create_engine_and_session_factory(settings)
     application.state.settings = settings

@@ -1,11 +1,14 @@
 # openspec: t03-feature-modules 4.1
+# openspec: t11-api-docker 1.1
 from collections.abc import Iterator
 
+import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
-from app.core.settings import load_settings
+from app.core.settings import Settings, load_settings
 from app.main import create_app
 
 
@@ -39,3 +42,45 @@ def test_app_uses_settings_passed_to_create_app(db_session: Session) -> None:
     finally:
         client.close()
         application.state.engine.dispose()
+
+
+def test_create_app_without_settings_loads_process_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    loaded = load_settings()
+    calls: list[Settings] = []
+
+    def spy_load_settings() -> Settings:
+        calls.append(loaded)
+        return loaded
+
+    monkeypatch.setattr("app.main.load_settings", spy_load_settings)
+    application = create_app()
+    try:
+        assert calls == [loaded]
+        assert application.state.settings == loaded
+    finally:
+        application.state.engine.dispose()
+
+
+def test_create_app_with_settings_does_not_load_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings = load_settings().model_copy(update={"app_name": "passed-settings"})
+
+    def fail_load_settings() -> Settings:
+        raise AssertionError("load_settings must not be called")
+
+    monkeypatch.setattr("app.main.load_settings", fail_load_settings)
+    application = create_app(settings)
+    try:
+        assert application.state.settings is settings
+    finally:
+        application.state.engine.dispose()
+
+
+def test_importing_app_main_does_not_build_an_app() -> None:
+    import app.main as main
+
+    built = [value for value in vars(main).values() if isinstance(value, FastAPI)]
+    assert built == []
