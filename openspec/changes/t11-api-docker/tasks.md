@@ -3,7 +3,7 @@
 ## 1. Process entry
 
 - [x] 1.1 Allow `create_app` to be called with no arguments. When `settings` is omitted, load process settings inside the call. When a `Settings` instance is passed, use that instance and do not call `load_settings`. Importing `app.main` still does not build an app. Verify with a unit test for both call shapes and with `uv run --project backend pytest -q`.
-- [ ] 1.2 Resolve `alembic.ini` by walking parents of `main.py` and taking the first file that exists. From the source tree that file is `backend/alembic.ini`. Verify with a unit test of the resolved path and with `uv run --project backend pytest -q backend/tests/test_lifespan.py`.
+- [x] 1.2 Resolve `alembic.ini` by walking parents of `main.py` and taking the first file that exists. From the source tree that file is `backend/alembic.ini`. Verify with a unit test of the resolved path and with `uv run --project backend pytest -q backend/tests/test_lifespan.py`.
 
 ## 2. API image
 
