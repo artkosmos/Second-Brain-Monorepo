@@ -133,6 +133,10 @@ openspec update
 
 **Валидатор трейлеров.** `python3 scripts/validate_task_commits.py validate-active` — в CI (`.github/workflows/quality-gates.yml`) на каждом PR; перед прохождением G3 в hard-mode `sdd_state` проверяет трейлеры для изменения.
 
+**Тесты SDD.** Полный `python3 -m unittest discover -s tests/sdd` запускается в том же CI и один раз в evidence G4, если change трогает SDD-скрипты или `tests/sdd`. Перед каждым коммитом задачи его не запускают, и pre-commit его не вызывает. На задаче запускают модуль тестов по изменённым файлам. Задачи продукта `tests/sdd` не гоняют.
+
+**Pull request.** Feature PR не создаётся без явного «да» в текущем чате. После G4 агент останавливается и спрашивает. `archive` переносит change инструментами OpenSpec, делает локальный коммит и сразу удаляет `.sdd/<change>`. После этого предлагает MR: push и `gh pr create` только если человек согласен.
+
 ### Отслеживание процесса задачи
 
 Состояние одной сессии реализации лежит в `.sdd/<change>/workflow-state.yaml`. Файл в формате JSON.
@@ -149,6 +153,6 @@ openspec update
 | `retry` | Сколько раз текущую задачу вернули на доработку, и потолок `max_review_retries`. |
 | `blockers` | История причин остановки. Текущий стоп — это `status: blocked`, не само наличие записей в списке. |
 | `pull_request` | URL и head SHA feature PR. Команда `archive` спрашивает GitHub, влит ли этот URL. |
-| `archive` | URL архивного PR, который создаёт команда `archive` после подтверждённого merge. |
+| `archive` | Поля на случай ручной отметки. Команда `archive` их не пишет: после коммита локальный state удаляется. |
 
 Дополнительно список задач и галочки ведутся в `openspec/changes/<change>/tasks.md`. Закрытые после ревью пункты реализации — в `.sdd/<change>/superpowers/progress.md`.

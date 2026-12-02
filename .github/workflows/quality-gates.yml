@@ -24,15 +24,6 @@ jobs:
       - run: openspec validate --all --strict
       - run: python3 scripts/validate_task_commits.py validate-active
       - run: python3 -m unittest discover -s tests/sdd -v
-      - run: >-
-          python3 -m py_compile
-          scripts/sdd_state.py
-          scripts/openspec_archive.py
-          scripts/validate_task_commits.py
-          tests/sdd/test_sdd_state.py
-          tests/sdd/test_openspec_archive.py
-          tests/sdd/test_workflow.py
-          tests/sdd/test_validate_task_commits.py
 
   backend-static:
     name: Backend static

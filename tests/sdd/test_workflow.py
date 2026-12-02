@@ -566,7 +566,10 @@ class WorkflowTests(unittest.TestCase):
             }),
             encoding="utf-8",
         )
-        self.state_command("archive", CHANGE)
+        prepared = self.state_command("archive", CHANGE)
+        self.assertIn(f"archived {CHANGE}", prepared.stdout)
+        self.assertNotIn("pull request", prepared.stdout.lower())
+        self.assertFalse((self.repo / ".sdd" / CHANGE).exists())
         self.assertTrue(
             (self.repo / "openspec" / "specs" / "workflow-test" / "spec.md").is_file()
         )

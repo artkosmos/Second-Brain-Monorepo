@@ -23,9 +23,11 @@ unnecessary.
    <task-id>` or `// openspec: <change> <task-id>`. Keep older markers.
 5. Record exactly one completion commit per finished task with the footer
    `OpenSpec-Task: <change-id>#<task-id>`.
-6. Open a feature PR and receive ordinary code/spec review. No `.sdd/` directory,
-   local SDD state commands, task evidence directories, retries, handoffs, or
-   G1–G4 gates are required for standard-mode completion.
+6. Stop before any pull request. Ask the human whether to open the feature
+   PR. Push and open it only after an explicit yes in this chat, then receive
+   ordinary code/spec review. No `.sdd/` directory, local SDD state commands,
+   task evidence directories, retries, handoffs, or G1–G4 gates are required
+   for standard-mode completion.
 
 ## Hard mode
 
@@ -53,10 +55,10 @@ repository root, after confirming `.sdd/` is ignored.
 | `reset-rejected-task-commit` | `python3 scripts/sdd_state.py reset-rejected-task-commit <change> --task <id> [--hard]` | Active implementation/verification task only, after `retry` recorded a failed/changes-required review. Soft reset is default; `--hard` discards rejected changes when retaining them is unsafe. Writes reset evidence under the task directory. |
 | `block` | `python3 scripts/sdd_state.py block <change> "<reason>"` | A blocker/spec conflict/escalation is discovered. |
 | `unblock` | `python3 scripts/sdd_state.py unblock <change> --next-action "<human-approved action>"` | Only after the human resolves the blocker; it is the only route back to active work. |
-| `set-pr` | `python3 scripts/sdd_state.py set-pr <change> --url <url> --head-sha <sha> [--merged-sha <sha>] [--checks-green]` | Record the feature PR URL and head SHA. Merge status is read from GitHub later by `cleanup`. |
+| `set-pr` | `python3 scripts/sdd_state.py set-pr <change> --url <url> --head-sha <sha> [--merged-sha <sha>] [--checks-green]` | Record the feature PR URL and head SHA after the human approved opening it. `archive` later reads merge status from GitHub. |
 | `set-archive` | `python3 scripts/sdd_state.py set-archive <change> [--pr-url <url>] [--head-sha <sha>] [--merged-sha <sha>] --status <pending\|failed\|open\|merged>` | Deterministic archive CI status or a recorded archive failure. |
 | `prepare-handoff` | `python3 scripts/sdd_state.py prepare-handoff <change> --summary "<branch, commit, diff, tasks, checks, findings, blockers>" --next-action "<exact next action>"` | Unfinished implementation, review, or PR-feedback session; also allowed while blocked. |
-| `archive` | `python3 scripts/sdd_state.py archive <change>` | Manual. Reads the feature PR URL from state, asks GitHub if it is merged, then archives the change, opens that PR, marks `archived`, and deletes `.sdd/<change>`. `cleanup` is the same command. |
+| `archive` | `python3 scripts/sdd_state.py archive <change>` | Manual, after the human asks to archive. Reads the feature PR URL from state, asks GitHub if it is merged, moves the change with OpenSpec, commits that locally, and deletes `.sdd/<change>`. `cleanup` is the same command. |
 
 ## Planning and exact gates
 
@@ -134,6 +136,22 @@ For each incomplete task:
    progress-only final answer, or wait for the human between tasks. Stop only on
    `all_done`, blocked state, genuine ambiguity, or an explicit user interrupt.
 
+## SDD tests
+
+`python3 -m unittest discover -s tests/sdd` runs in CI
+(`.github/workflows/quality-gates.yml` on pull requests, pushes to `main`, and
+manual dispatch) and once as G4 verification evidence when the change touches
+`scripts/sdd_state.py`, `scripts/validate_task_commits.py`,
+`scripts/openspec_archive.py`, or `tests/sdd/`.
+
+Do not run that full discovery before each task commit. Pre-commit does not
+run it. A task runs the test module that covers the files it changed. A
+product task does not run `tests/sdd`.
+
+When dispatching an implementer, say this explicitly. It overrides the generic
+Superpowers line that says to run the full suite once before committing, for
+this suite only. Project tests named by the task still run as that task says.
+
 
 ## G3, G4, PR, and archive sequence
 
@@ -182,11 +200,31 @@ Critical/Important blocker reject the evidence. Then:
 python3 scripts/sdd_state.py set-gate <change> g4 passed \
   --evidence "<review and checks>" \
   --evidence-file ".sdd/<change>/superpowers/final-review.md"
+```
+
+Stop there. Ask whether to open the feature pull request. Do not push, do not
+run `gh pr create`, and do not transition to `pr_open` until the human gives
+an explicit yes in this chat. The same stop applies in standard mode, during
+implementation, and on any later stage. After that yes:
+
+```bash
+# push the feature branch, then:
+# gh pr create ...
 python3 scripts/sdd_state.py transition <change> pr_open
 python3 scripts/sdd_state.py set-pr <change> --url <pr-url> --head-sha <head-sha>
-# After that feature PR is merged, and not before:
+```
+
+When the human asks to archive, and GitHub shows that feature PR as merged:
+
+```bash
 python3 scripts/sdd_state.py archive <change>
 ```
+
+That command uses OpenSpec to move the change into
+`openspec/changes/archive/`, commits the move on a local branch, and deletes
+`.sdd/<change>`. Then offer to open a merge request for the printed branch.
+Push and `gh pr create` only if the human says yes. Do not record that request
+in SDD state.
 
 Every feature PR must contain exactly one
 `OpenSpec-Change: <change-id-or-none>` marker. Replace the placeholder with
@@ -195,8 +233,9 @@ is involved. Archive PRs do not use this marker.
 
 `quality-gates.yml` runs OpenSpec/SDS validation, SDD tests, and backend and
 frontend static checks. Merging a feature PR does not create an archive PR.
-Run `python3 scripts/sdd_state.py archive <change>` after GitHub shows that
-feature PR as merged.
+Run `python3 scripts/sdd_state.py archive <change>` only after the human asks
+to archive and GitHub shows that feature PR as merged. After it finishes,
+offer a merge request. Push and `gh pr create` only if the human says yes.
 
 Unresolved feature-PR feedback re-enters the implementation loop:
 
@@ -219,8 +258,10 @@ feature PR metadata and evidence history. Direct task work in `pr_open` fails.
 `pr_open -> awaiting_archive` additionally rejects an active task, blocked
 state, a missing feature PR URL, or non-passed fresh G4.
 
-On the next local session, run `archive` for that change. It asks GitHub about
-the feature PR URL stored when the agent opened the PR. A remediation branch
+On the next local session, run `archive` only after the human asks. It reads
+the feature PR URL stored when that PR was opened and asks GitHub whether it
+is merged. On success OpenSpec has moved the change, the commit exists, and
+local state is deleted. Then offer a merge request. A remediation branch
 begins from `main` only after human resolution. There is no automatic archive
 pipeline.
 

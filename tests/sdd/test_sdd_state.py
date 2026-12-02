@@ -234,6 +234,16 @@ class SddStateTests(unittest.TestCase):
             cwd=self.repo, check=True, env=self.environment,
         )
 
+    def remote_heads(self) -> str:
+        result = subprocess.run(
+            ["git", "ls-remote", "--heads", "origin"],
+            cwd=self.repo,
+            text=True,
+            capture_output=True,
+            check=True,
+        )
+        return result.stdout
+
     def write_archive_files(self) -> None:
         archived = self.repo / "openspec" / "changes" / "archive" / "2026-11-30-demo"
         archived.mkdir(parents=True)
@@ -818,8 +828,12 @@ class SddStateTests(unittest.TestCase):
         self.assertEqual(self.state()["stage"], "awaiting_archive")
         self.assertFalse((self.repo / "openspec" / "changes" / "archive").exists())
         self.write_github()
-        self.command("archive", "demo")
+        prepared = self.command("archive", "demo")
+        self.assertIn("archived demo", prepared.stdout)
+        self.assertNotIn("pull request", prepared.stdout.lower())
         self.assertFalse(self.state_path().parent.exists())
+        self.assertFalse((self.repo / ".sdd" / "demo.cleanup-tombstone").exists())
+        self.assertNotIn("openspec/archive-demo-", self.remote_heads())
         self.assertTrue(
             (self.repo / "openspec" / "changes" / "archive" / "2026-11-30-demo" / "tasks.md").is_file()
         )
@@ -910,8 +924,11 @@ class SddStateTests(unittest.TestCase):
 
     def test_cleanup_requires_matching_shas_and_is_idempotent(self) -> None:
         self.archive_state()
-        self.command("archive", "demo")
+        prepared = self.command("archive", "demo")
+        self.assertIn("archived demo", prepared.stdout)
+        self.assertNotIn("pull request", prepared.stdout.lower())
         self.assertFalse(self.state_path().parent.exists())
+        self.assertNotIn("openspec/archive-demo-", self.remote_heads())
         self.command("archive", "demo")
 
     def test_cleanup_recovers_after_rmtree_failure(self) -> None:
@@ -920,7 +937,12 @@ class SddStateTests(unittest.TestCase):
         with (
             mock.patch.object(SDD_STATE, "github_pull_request", return_value="def"),
             mock.patch.object(
-                SDD_STATE, "publish_archive", return_value="https://example.test/pr/archive"
+                SDD_STATE, "prepare_archive",
+                return_value={
+                    "base": "main",
+                    "branch": "openspec/archive-demo-def",
+                    "commit": "abc",
+                },
             ),
             mock.patch("shutil.rmtree", side_effect=OSError("injected delete failure")),
             self.assertRaisesRegex(SDD_STATE.StateError, "cleanup deletion failed"),
@@ -932,10 +954,9 @@ class SddStateTests(unittest.TestCase):
         recorded = json.loads(
             (tombstone / "workflow-state.yaml").read_text(encoding="utf-8")
         )
-        self.assertEqual(recorded["stage"], "archived")
-        self.assertEqual(recorded["pull_request"]["merged_sha"], "def")
-        self.assertEqual(recorded["archive"]["pr_url"], "https://example.test/pr/archive")
-        self.assertEqual(recorded["archive"]["status"], "open")
+        self.assertEqual(recorded["stage"], "awaiting_archive")
+        self.assertIsNone(recorded["archive"]["pr_url"])
+        self.assertEqual(recorded["archive"]["status"], "pending")
         self.command("archive", "demo")
         self.assertFalse(tombstone.exists())
 

@@ -73,8 +73,8 @@ ledger. G4 consumes the exact
 production final-review headers, blocker counts, and verification evidence.
 Only then is deterministic fake PR metadata recorded. `archive` asks a fake
 `gh` whether the feature PR is merged. When it is, the command runs the real
-`scripts/openspec_archive.py archive`, opens the archive PR, and deletes local
-state. A second invocation proves idempotency and, immediately after that
+`scripts/openspec_archive.py archive`, commits locally, and deletes local
+state. A second `archive` proves idempotency and, immediately after that
 subprocess returns, asserts that both the change state and cleanup tombstone
 are absent.
 
