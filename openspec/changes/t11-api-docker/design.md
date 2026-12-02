@@ -70,7 +70,7 @@ Image size is `docker image inspect --format '{{.Size}}'`. The root README recor
 - [`.env` on the host uses `localhost:5433`] → Compose overrides host and port for `api` and `migrate` only.
 - [Non-editable install hides `alembic.ini` from `parents[2]`] → Parent walk. A missing file fails the dev check and the migrate job instead of checking a wrong path.
 - [Dev startup still runs `alembic check`] → Migrate finishes first, and the image contains `alembic/`. Staging and prod still skip the check. This change does not apply migrations from the API process.
-- [Image over 300 MiB] → No dev dependencies, no uv cache in the image, no tests. The measured runtime image is 275599552 bytes. The owner raised the ceiling from 250 MiB to 300 MiB (314572800 bytes) on 2026-12-02. Do not delete runtime packages to chase the old card limit.
+- [Image over 300 MiB] → No dev dependencies, no uv cache in the image, no tests. The measured runtime image is 275599714 bytes. The owner raised the ceiling from 250 MiB to 300 MiB (314572800 bytes) on 2026-12-02. Do not delete runtime packages to chase the old card limit.
 - [pgAdmin health check still uses the user `postgres`] → Left as it is. Defaults in the current Compose file match that user.
 
 ## Migration Plan

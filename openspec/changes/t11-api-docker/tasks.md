@@ -13,7 +13,7 @@
 ## 3. Local stack
 
 - [x] 3.1 Add `migrate` and `api` to `infra/compose.yaml`. Both build the image from the repo root. `migrate` runs `alembic upgrade head`, does not restart, and disables the image health check. It waits until `postgres` is healthy. `api` waits until `migrate` completes successfully. Both use `env_file: ../backend/.env` and override `POSTGRES_HOST=postgres` and `POSTGRES_PORT=5432`. Publish API port 8000. Keep `postgres`, pgAdmin, and the existing volume. Do not add a frontend service. Verify `docker compose -f infra/compose.yaml config` lists `postgres`, `pgadmin`, `migrate`, and `api`, and does not list `frontend`.
-- [ ] 3.2 Run `docker compose -f infra/compose.yaml up`. Verify the migrate container exits 0, the API container stays up, `docker exec` on the API container prints a non-zero uid, `GET /health` on port 8000 returns 404, and the API logs show it connected to host `postgres`. Update the root README so the documented local start command is `docker compose -f infra/compose.yaml up` and it names API port 8000. Verify the README command matches that Compose file.
+- [x] 3.2 Run `docker compose -f infra/compose.yaml up`. Verify the migrate container exits 0, the API container stays up, `docker exec` on the API container prints a non-zero uid, `GET /health` on port 8000 returns 404, and the API logs show it connected to host `postgres`. Update the root README so the documented local start command is `docker compose -f infra/compose.yaml up` and it names API port 8000. Verify the README command matches that Compose file.
 
 ## Workflow follow-up
 

@@ -1,5 +1,6 @@
 # openspec: t03-feature-modules 4.1
 # openspec: t11-api-docker 1.1
+# openspec: t11-api-docker 3.2
 from collections.abc import Iterator
 
 import pytest
@@ -75,6 +76,19 @@ def test_create_app_with_settings_does_not_load_settings(
     application = create_app(settings)
     try:
         assert application.state.settings is settings
+    finally:
+        application.state.engine.dispose()
+
+
+def test_create_app_logs_database_host(caplog: pytest.LogCaptureFixture) -> None:
+    settings = load_settings().model_copy(
+        update={"postgres_host": "postgres", "postgres_password": "not-the-host"}
+    )
+    with caplog.at_level("INFO", logger="uvicorn.error"):
+        application = create_app(settings)
+    try:
+        assert "database host postgres" in caplog.text
+        assert "not-the-host" not in caplog.text
     finally:
         application.state.engine.dispose()
 

@@ -8,19 +8,21 @@
 
 ## База
 
-Из корня репозитория:
+Из корня репозитория локальный стек стартует так:
 
 ```bash
-docker compose -f infra/compose.yaml up -d
+docker compose -f infra/compose.yaml up
 ```
 
-Postgres слушает `localhost:5433`. База, пользователь и пароль — свои, те же, что в `backend/.env`.
+<!-- openspec: t11-api-docker 3.2 -->
+
+Команда совпадает с `infra/compose.yaml`. Postgres слушает `localhost:5433`. API слушает порт 8000. База, пользователь и пароль — свои, те же, что в `backend/.env`.
 
 pgAdmin: http://127.0.0.1:5051. Почту и пароль задай сам, в репозиторий их не клади.
 
 <!-- openspec: t11-api-docker 2.2 -->
 
-Образ `second-brain-api`: `docker image inspect second-brain-api --format '{{.Size}}'` показывает 275599552 байт.
+Образ `second-brain-api`: `docker image inspect second-brain-api --format '{{.Size}}'` показывает 275599714 байт.
 
 ## Переменные окружения
 
