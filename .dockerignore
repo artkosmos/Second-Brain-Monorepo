@@ -5,6 +5,12 @@
 backend/tests
 tests
 frontend
+docs
+openspec
+.cursor
+.agents
+.github
+scripts
 **/__pycache__
 **/.pytest_cache
 **/.mypy_cache

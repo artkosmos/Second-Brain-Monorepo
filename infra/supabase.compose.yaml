@@ -1,0 +1,28 @@
+services:
+  migrate:
+    build:
+      context: ..
+      dockerfile: infra/docker/api.Dockerfile
+    env_file:
+      - ../backend/.env.supabase
+    environment:
+      DB_TARGET: supabase
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    healthcheck:
+      disable: true
+
+  # openspec: t11-api-docker 3.1
+  api:
+    build:
+      context: ..
+      dockerfile: infra/docker/api.Dockerfile
+    env_file:
+      - ../backend/.env.supabase
+    environment:
+      DB_TARGET: supabase
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
