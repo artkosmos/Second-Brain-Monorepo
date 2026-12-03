@@ -6,9 +6,6 @@ disable-model-invocation: true
 
 # OpenSpec + Superpowers SDD orchestrator
 
-<!-- openspec: add-execution-modes-and-task-commits 1.2 -->
-<!-- openspec: add-execution-modes-and-task-commits 3.1 -->
-
 OpenSpec owns requirements and checkboxes. Superpowers owns implementation and
 review. Use this skill for **hard**-mode changes. Each proposal's execution mode
 selects `standard` (OpenSpec apply loop and ordinary PR review) or **hard**

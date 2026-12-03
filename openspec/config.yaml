@@ -27,7 +27,8 @@ operations:
       - Implement in a new user-created chat through the project bridge skill.
       - >-
         Mark each new or changed unit or module with `openspec: <change-id> <task-id>`.
-        Leave older markers. Do not copy the spec into code.
+        Leave older markers. Do not copy the spec into code. Do not put
+        `openspec:` markers in any Markdown (`.md`) file.
       - >-
         Run `tests/sdd` only for the module a task changed. Full
         `python3 -m unittest discover -s tests/sdd` belongs in CI and once at

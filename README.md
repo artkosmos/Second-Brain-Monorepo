@@ -114,8 +114,6 @@ openspec update
 
 ### Режимы выполнения OpenSpec
 
-<!-- openspec: add-execution-modes-and-task-commits 3.1 -->
-
 В `openspec/config.yaml` каждый proposal объявляет режим `standard` или `hard`, обоснование и **явное одобрение плана человеком до реализации**. Опционально указывают родительский epic и зависимости от других изменений.
 
 | Режим | Когда | Что делать |
@@ -123,7 +121,7 @@ openspec update
 | `standard` | Локальные, низкорисковые изменения | Цикл OpenSpec apply, проверки из задач, обычное ревью feature PR. Локальный `.sdd/`, G1–G4 и ceremony Superpowers не обязательны. Контракт: `.cursor/skills/openspec-superpowers-sdd/execution-contract.md` (раздел Standard mode). |
 | `hard` | Безопасность, миграции, публичные контракты, разрушительные или сквозные изменения | Скил `openspec-superpowers-sdd`, `subagent-driven-development`, локальные evidence, `set-task` / `retry` / `complete-task` / `reset-rejected-task-commit`, ворота G1–G4. Подробно: `docs/sdd/workflow.md` и тот же `execution-contract.md` (Hard mode). |
 
-**Коммиты на задачу.** Каждая закрытая задача `X.Y` — ровно один достижимый коммит с трейлером `OpenSpec-Task: <change-id>#X.Y` в теле сообщения. Feature PR помечают один раз: `OpenSpec-Change: <change-id>` (шаблон в `.github/pull_request_template.md`).
+**Коммиты на задачу.** Каждая закрытая задача `X.Y` — ровно один достижимый коммит с трейлером `OpenSpec-Task: <change-id>#X.Y` в теле сообщения. Feature PR помечают один раз: `OpenSpec-Change: <change-id>` (шаблон в `.github/pull_request_template.md`). В `.md` файлы `openspec:` маркеры не ставят.
 
 **Сброс после проваленного ревью (hard).** После `retry` с провалом вызовите `python3 scripts/sdd_state.py reset-rejected-task-commit <change> --task <id>`. По умолчанию soft reset (`git reset --soft`); `--hard` — только если оставлять diff небезопасно. Следующий коммит задачи снова несёт один `OpenSpec-Task`.
 
