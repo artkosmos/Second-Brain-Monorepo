@@ -11,12 +11,10 @@
 Из корня репозитория:
 
 ```bash
-docker compose -f infra/compose.yaml up -d
+docker compose -f infra/local.compose.yaml up
 ```
 
-Postgres слушает `localhost:5433`. База, пользователь и пароль — свои, те же, что в `backend/.env`.
-
-pgAdmin: http://127.0.0.1:5051. Почту и пароль задай сам, в репозиторий их не клади.
+Поднимает Postgres (`localhost:5433`), накатывает миграции, затем API (`localhost:8000`) и pgAdmin (`http://127.0.0.1:5051`).
 
 ## Переменные окружения
 

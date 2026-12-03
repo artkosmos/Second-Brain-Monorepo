@@ -2,6 +2,10 @@
 # openspec: t03-feature-modules 2.3
 # openspec: t03-feature-modules 4.1
 # openspec: t03-feature-modules 4.3
+# openspec: t11-api-docker 1.1
+# openspec: t11-api-docker 1.2
+# openspec: t11-api-docker 3.2
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -19,17 +23,27 @@ from app.modules.auth.router import router as security_router
 from app.modules.notes.router import router as notes_router
 from app.modules.users.router import router as user_router
 
-_ALEMBIC_INI = Path(__file__).resolve().parents[2] / "alembic.ini"
+
+def resolve_alembic_ini(start: Path | None = None) -> Path:
+    origin = (start or Path(__file__)).resolve()
+    for parent in origin.parents:
+        candidate = parent / "alembic.ini"
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError(f"alembic.ini not found from {origin}")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if app.state.settings.app_env == "dev":
-        check(Config(_ALEMBIC_INI))
+        check(Config(resolve_alembic_ini()))
     yield
 
 
-def create_app(settings: Settings) -> FastAPI:
+def create_app(settings: Settings | None = None) -> FastAPI:
+    if settings is None:
+        settings = load_settings()
+    logging.getLogger("uvicorn.error").info("database host %s", settings.postgres_host)
     application = FastAPI(title="Fast API", version="0.1.0", lifespan=lifespan)
     engine, session_factory = create_engine_and_session_factory(settings)
     application.state.settings = settings
