@@ -11,8 +11,6 @@ merge request is offered after `scripts/sdd_state.py archive` finishes, and
 opened only if the human says yes. It does not use this marker.
 -->
 
-<!-- openspec: add-execution-modes-and-task-commits 3.1 -->
-
 ## OpenSpec execution (when this PR is a change)
 
 - The change proposal must declare `standard` or `hard`, its rationale, and
@@ -37,7 +35,7 @@ Do not stack corrective commits for the same task ID. After a failed hard-mode
 task review, reset/replace the rejected task commit
 (`python3 scripts/sdd_state.py reset-rejected-task-commit <change> --task X.Y`;
 use `--hard` only when keeping the diff is unsafe) before the replacement commit
-carries the trailer.
+carries the trailer. Do not put `openspec:` markers in Markdown (`.md`) files.
 
 CI runs `python3 scripts/validate_task_commits.py validate-active` on pull
 requests. Hard-mode G3 runs the same checks for the change before the gate passes.

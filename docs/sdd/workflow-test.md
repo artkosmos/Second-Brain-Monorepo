@@ -7,8 +7,6 @@ modify application code or this repository's active OpenSpec state.
 
 ## Execution modes and validator coverage
 
-<!-- openspec: add-execution-modes-and-task-commits 3.1 -->
-
 Repository guidance in `docs/sdd/workflow.md` and `README.md` describes
 `standard` versus `hard` execution, human mode approval, epic links in proposal
 metadata, per-task `OpenSpec-Task` trailers, and continuous hard-mode execution

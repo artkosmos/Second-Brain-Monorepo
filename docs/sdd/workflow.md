@@ -19,8 +19,6 @@ change scope.
 
 ## Execution modes and task commits
 
-<!-- openspec: add-execution-modes-and-task-commits 3.1 -->
-
 OpenSpec proposal rules in `openspec/config.yaml` require each change to declare
 `standard` or `hard`, the rationale, and **explicit human approval of the plan
 and mode before implementation**. Optional proposal metadata may record a parent
@@ -226,7 +224,8 @@ finishes deleting that tombstone after a deletion failure.
 
 Implementation that belongs to an OpenSpec change marks each significant new
 or changed unit — module, class, function, or test — with one comment. Do not
-mark every line, and do not copy the spec into the comment.
+mark every line, and do not copy the spec into the comment. Do not put
+`openspec:` markers in any Markdown (`.md`) file.
 
 ```text
 # openspec: <change-id> <task-id>

@@ -1,9 +1,5 @@
 # OpenSpec execution contract
 
-<!-- openspec: add-execution-modes-and-task-commits 1.2 -->
-<!-- openspec: add-execution-modes-and-task-commits 1.3 -->
-<!-- openspec: add-execution-modes-and-task-commits 3.1 -->
-
 Each change proposal declares an approved execution mode. OpenSpec remains the
 requirements and task source for both paths.
 
@@ -33,7 +29,8 @@ unnecessary.
 3. Run the verification described in each task and in project checks before
    marking a checkbox complete.
 4. Mark each significant new or changed unit with `# openspec: <change>
-   <task-id>` or `// openspec: <change> <task-id>`. Keep older markers.
+   <task-id>` or `// openspec: <change> <task-id>`. Keep older markers. Do not
+   put `openspec:` markers in any Markdown (`.md`) file.
 5. Record exactly one completion commit per finished task with the footer
    `OpenSpec-Task: <change-id>#<task-id>`.
 6. Stop before any pull request. Ask the human whether to open the feature
@@ -116,7 +113,8 @@ For each incomplete task:
 3. Dispatch a fresh implementer, then a fresh task reviewer for both spec and
    code quality. The implementer marks each significant new or changed unit
    with `# openspec: <change> <task-id>` or `// openspec: <change> <task-id>`.
-   Keep older markers. Do not mark every line or paste the spec into code.
+   Keep older markers. Do not mark every line, paste the spec into code, or put
+   `openspec:` markers in any Markdown (`.md`) file.
    On a failure, write `review.md` with `Review outcome: FAILED` or `Review
    outcome: CHANGES REQUIRED`, run `retry --task <task-id> --evidence-file
    <review.md>`, then run `reset-rejected-task-commit --task <task-id>` before
