@@ -20,6 +20,7 @@ from app.core.db import create_engine_and_session_factory
 from app.core.errors import ERROR_RESPONSES_SCHEMAS, register_exception_handlers
 from app.core.settings import Settings, load_settings
 from app.modules.auth.router import router as security_router
+from app.modules.health.router import router as health_router
 from app.modules.notes.router import router as notes_router
 from app.modules.users.router import router as user_router
 
@@ -62,6 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(notes_router, responses=ERROR_RESPONSES_SCHEMAS)
     application.include_router(security_router, responses=ERROR_RESPONSES_SCHEMAS)
     application.include_router(user_router, responses=ERROR_RESPONSES_SCHEMAS)
+    application.include_router(health_router, responses=ERROR_RESPONSES_SCHEMAS)
     return application
 
 
