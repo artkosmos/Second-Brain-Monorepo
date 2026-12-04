@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     jwt_refresh_expiration_time: int
     jwt_cookie_name: str
     jwt_refresh_cookie_name: str
-    app_env: Literal["dev", "test", "staging", "prod"]
+    app_env: Literal["dev", "staging", "prod"]
     jwt_cookie_secure: bool = False
 
     app_name: str = "Notes API"

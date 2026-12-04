@@ -39,9 +39,13 @@ JWT_REFRESH_EXPIRATION_TIME=259200
 JWT_COOKIE_SECURE=false
 ```
 
-`APP_ENV` принимает только `dev`, `test`, `staging` или `prod`. Для `prod` нужно `JWT_COOKIE_SECURE=true`.
+`APP_ENV` принимает только `dev`, `staging` или `prod`. Для `dev` и `staging` оставь `JWT_COOKIE_SECURE=false`. Для `prod` нужно `JWT_COOKIE_SECURE=true`.
 
-Для локального HTTP оставь `JWT_COOKIE_SECURE=false`.
+Три окружения:
+
+- **local** — приложение на ноутбуке и локальная база. `APP_ENV=dev`, `backend/.env`, `docker compose -f infra/local.compose.yaml up`.
+- **stage** — приложение в контейнере на ноутбуке и удалённая база Supabase. `APP_ENV=staging`, `backend/.env.supabase`, `docker compose -f infra/stage-compose.yaml up`.
+- **prod** — приложение задеплоено на Render: https://second-brain-api-19lq.onrender.com. `APP_ENV=prod`, секреты в Environment сервиса.
 
 `backend/.env.supabase.example` — шаблон окружения для доступа к удалённой базе на Supabase. Поля те же, что у локального `.env`, плюс `POSTGRES_SSLMODE=require` и хост проекта:
 
@@ -54,7 +58,7 @@ POSTGRES_PASSWORD=<password>
 POSTGRES_SSLMODE=require
 
 APP_NAME=Notes API
-APP_ENV=dev
+APP_ENV=staging
 
 JWT_COOKIE_NAME=access_token
 JWT_REFRESH_COOKIE_NAME=refresh_token
@@ -71,19 +75,25 @@ JWT_COOKIE_SECURE=false
 cd backend
 uv sync
 uv run alembic upgrade head
-uv run python main.py
+uv run python -m app.main
 ```
 
 API: http://127.0.0.1:8000/docs
 
 Те же команды есть в `backend/Makefile`: `make migrate-local`, `make local`, `make migrate-supabase`, `make supabase`.
 
-Supabase:
+Supabase с ноутбука, `APP_ENV=staging`:
 
 ```bash
 cd backend
 DB_TARGET=supabase uv run alembic upgrade head
-DB_TARGET=supabase uv run python main.py
+DB_TARGET=supabase uv run python -m app.main
+```
+
+Тот же стек в контейнерах, из корня:
+
+```bash
+docker compose -f infra/stage-compose.yaml up
 ```
 
 ## Фронт
