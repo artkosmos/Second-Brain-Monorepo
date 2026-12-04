@@ -6,16 +6,16 @@ Validates named runtime environments at startup and keeps schema checks off stag
 
 ## Requirements
 
-### Requirement: Environment is one of four named values
-Settings construction SHALL accept `APP_ENV` as exactly `dev`, `test`, `staging`, or `prod`. Any other value SHALL fail settings construction before the application serves requests.
+### Requirement: Environment is one of three named values
+Settings construction SHALL accept `APP_ENV` as exactly `dev`, `staging`, or `prod`. Any other value SHALL fail settings construction before the application serves requests.
 
 #### Scenario: Unknown environment fails
 - **WHEN** `APP_ENV` is `development`
 - **THEN** settings construction fails
 - **AND** the application does not serve requests
 
-#### Scenario: Test environment is accepted
-- **WHEN** `APP_ENV` is `test`
+#### Scenario: Staging environment is accepted
+- **WHEN** `APP_ENV` is `staging`
 - **THEN** settings construction succeeds
 
 ### Requirement: Prod refuses an insecure JWT cookie
@@ -31,6 +31,10 @@ When `APP_ENV` is `prod`, settings construction SHALL fail unless `JWT_COOKIE_SE
 
 #### Scenario: Dev allows an insecure cookie
 - **WHEN** `APP_ENV` is `dev` and `JWT_COOKIE_SECURE` is false
+- **THEN** settings construction succeeds
+
+#### Scenario: Staging allows an insecure cookie
+- **WHEN** `APP_ENV` is `staging` and `JWT_COOKIE_SECURE` is false
 - **THEN** settings construction succeeds
 
 ### Requirement: Schema check runs only for dev startup

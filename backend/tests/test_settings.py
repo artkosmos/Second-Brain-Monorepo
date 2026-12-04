@@ -8,7 +8,7 @@ from pydantic_settings import SettingsConfigDict
 
 from app.core.settings import Settings
 
-type AppEnv = Literal["dev", "test", "staging", "prod"]
+type AppEnv = Literal["dev", "staging", "prod"]
 
 
 class _FileFreeSettings(Settings):
@@ -67,7 +67,8 @@ def test_dev_with_insecure_cookie_succeeds(monkeypatch: pytest.MonkeyPatch) -> N
     assert settings.jwt_cookie_secure is False
 
 
-def test_app_env_test_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
-    settings = _settings(monkeypatch, app_env="test", jwt_cookie_secure=False)
+def test_staging_with_insecure_cookie_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = _settings(monkeypatch, app_env="staging", jwt_cookie_secure=False)
 
-    assert settings.app_env == "test"
+    assert settings.app_env == "staging"
+    assert settings.jwt_cookie_secure is False

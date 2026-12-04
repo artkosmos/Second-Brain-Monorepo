@@ -5,10 +5,10 @@
 ```bash
 uv sync
 uv run alembic upgrade head
-uv run python main.py
+uv run python -m app.main
 ```
 
-Supabase: `DB_TARGET=supabase uv run alembic upgrade head`, затем `DB_TARGET=supabase uv run python main.py`. Те же команды есть в `Makefile`: `make local`, `make supabase`.
+Supabase (`APP_ENV=staging`): `DB_TARGET=supabase uv run alembic upgrade head`, затем `DB_TARGET=supabase uv run python -m app.main`. Те же команды есть в `Makefile`: `make local`, `make supabase`. Из корня репозитория тот же стек: `docker compose -f infra/stage-compose.yaml up`.
 
 ## Проверки
 
@@ -24,11 +24,11 @@ uv run mypy
 
 | Режим | БД | Как |
 | ----- | -- | --- |
-| API → Supabase | remote + SSL | `.env.supabase` + `make supabase` |
-| тесты | local Docker `:5433` | из корня: `docker compose -f infra/compose.yaml up -d postgres`; в `backend`: `uv run pytest -v` |
-| API → local | Docker `notes_app` | `.env` + `make local` |
+| API → Supabase | remote + SSL | `.env.supabase`, `APP_ENV=staging`, `make supabase` или `docker compose -f infra/stage-compose.yaml up` |
+| тесты | local Docker `:5433` | из корня: `docker compose -f infra/local.compose.yaml up -d postgres`; в `backend`: `uv run pytest -v` |
+| API → local | Docker `notes_app` | `.env`, `APP_ENV=dev`, `make local` |
 
-Полный стек с API на порту 8000 запускается из корня: `docker compose -f infra/compose.yaml up`. Команды `up -d postgres` поднимают только базу для тестов и `make local`.
+Полный локальный стек с API на порту 8000 запускается из корня: `docker compose -f infra/local.compose.yaml up`. Команды `up -d postgres` поднимают только базу для тестов и `make local`.
 
 Тесты **не** гонять в облако. Секреты только в `.env` / `.env.supabase` (gitignore).
 
@@ -36,7 +36,13 @@ uv run mypy
 
 ## APP_ENV
 
-`APP_ENV` принимает только `dev`, `test`, `staging` или `prod`. Для `prod` нужно `JWT_COOKIE_SECURE=true`.
+`APP_ENV` принимает только `dev`, `staging` или `prod`. Для `prod` нужно `JWT_COOKIE_SECURE=true`.
+
+Три окружения:
+
+- **local** — приложение на ноутбуке и локальная база. `APP_ENV=dev`, `.env`, из корня `docker compose -f infra/local.compose.yaml up`.
+- **stage** — приложение в контейнере на ноутбуке и удалённая база Supabase. `APP_ENV=staging`, `.env.supabase`, из корня `docker compose -f infra/stage-compose.yaml up`.
+- **prod** — приложение на Render: https://second-brain-api-19lq.onrender.com. `APP_ENV=prod`.
 
 ## JWT / cookie
 
@@ -52,14 +58,14 @@ JWT_REFRESH_EXPIRATION_TIME=259200
 JWT_COOKIE_SECURE=false
 ```
 
-- `JWT_COOKIE_SECURE=false` — local HTTP и pytest; на HTTPS-проде — `true`
+- `JWT_COOKIE_SECURE=false` — `dev` и `staging`; на `prod` — `true`
 - Cookie: HttpOnly, SameSite=lax; токен в JSON-теле не отдаём
 - Нет cookie / битый JWT → **401**; чужая заметка → **404**
 
 ## Тесты
 
 ```bash
-docker compose -f infra/compose.yaml up -d postgres
+docker compose -f infra/local.compose.yaml up -d postgres
 
 cd backend
 uv run pytest -v
@@ -70,7 +76,7 @@ uv run pytest -v
 ## База / миграции
 
 ```bash
-docker compose -f infra/compose.yaml up -d postgres
+docker compose -f infra/local.compose.yaml up -d postgres
 
 # local
 cd backend
