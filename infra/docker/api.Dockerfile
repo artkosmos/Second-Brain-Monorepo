@@ -24,7 +24,7 @@ FROM python:3.14-slim-bookworm AS runtime
 
 WORKDIR /app
 COPY --from=build /app /app
-ENV PATH="/app/.venv/bin"
+ENV PATH="/app/.venv/bin:${PATH}"
 
 EXPOSE 8000
 
