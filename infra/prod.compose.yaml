@@ -12,7 +12,6 @@ services:
     healthcheck:
       disable: true
 
-  # openspec: t11-api-docker 3.1
   api:
     build:
       context: ..
