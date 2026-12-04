@@ -1,0 +1,52 @@
+name: Alembic migrate
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/alembic/**"
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    name: Migrate and deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+
+      - name: Install backend
+        run: pip install ./backend
+
+      - name: Run Alembic migrations
+        working-directory: backend
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          # Value is the database URL. If missing, this step fails before alembic upgrade head.
+          if [ -z "${DATABASE_URL}" ]; then
+            echo "::error::Repository secret DATABASE_URL is not set."
+            exit 1
+          fi
+          alembic upgrade head
+
+      - name: Trigger Render deploy
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          # Value is the Render deploy hook URL. Until it exists, this step warns and skips.
+          if [ -z "${RENDER_DEPLOY_HOOK}" ]; then
+            echo "::warning::RENDER_DEPLOY_HOOK is not set. Add that secret later to trigger a Render deploy. Skipping."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error --request POST "${RENDER_DEPLOY_HOOK}"
