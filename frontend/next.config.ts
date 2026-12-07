@@ -1,5 +1,9 @@
 import type { NextConfig } from "next";
 
+if (!process.env.API_BASE) {
+  throw new Error("API_BASE is not set");
+}
+
 const nextConfig: NextConfig = {
   turbopack: {
     rules: {
@@ -8,6 +12,14 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  async rewrites() {
+    return {
+      // After Next pages/static: unmatched paths go to the API.
+      fallback: [
+        { source: "/:path*", destination: `${process.env.API_BASE}/:path*` },
+      ],
+    };
   },
 };
 

@@ -21,7 +21,7 @@ export function NotesScreen() {
   const getNotesList = () =>
     listNotes()
       .then((notes) => {
-        setNotes(notes);
+        setNotes(notes.map((note) => ({ ...note, tags: note.tags ?? [] })));
       })
       .catch((error: unknown) => {
         reportRequestError(error, "Failed to fetch notes");

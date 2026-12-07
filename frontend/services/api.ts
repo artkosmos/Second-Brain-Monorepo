@@ -1,11 +1,9 @@
 import { redirect } from "next/navigation";
-import { API_BASE } from "@/config/api";
-import { AUTH_FORM_PATHS } from "@/constants/auth";
+import { AUTH_FORM_PATHS, AUTH_REFRESH_PATH } from "@/constants/auth";
 import { throwApiError } from "@/services/api-error";
-import { refreshSession } from "@/services/token";
 
 function apiFetch(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(`${API_BASE}${path}`, {
+  return fetch(path, {
     ...init,
     headers: { "Content-Type": "application/json", ...init?.headers },
     credentials: "include",
@@ -17,7 +15,11 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res = await apiFetch(path, init);
 
   if (res.status === 401 && !AUTH_FORM_PATHS.has(path)) {
-    const refreshed = await refreshSession();
+    const refreshed = await fetch(AUTH_REFRESH_PATH, {
+      method: "POST",
+      credentials: "include",
+      mode: "cors",
+    });
     if (!refreshed.ok) {
       redirect("/login");
     }
