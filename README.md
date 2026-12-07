@@ -1,24 +1,24 @@
 # Second Brain
 
-## Предусловия
+## Prerequisites
 
 - Docker
-- Node.js 22 и pnpm 12. Если `pnpm` нет в `PATH`: `corepack enable && corepack prepare pnpm@12.4.1 --activate`
-- Python 3. Из `backend` один раз `uv sync` (нужен бинарь `uv`; окружение появится в `backend/.venv`).
+- Node.js 22 and pnpm 12. If `pnpm` is not on `PATH`: `corepack enable && corepack prepare pnpm@12.4.1 --activate`
+- Python 3. From `backend`, run `uv sync` once (the `uv` binary is required; the environment appears in `backend/.venv`).
 
-## База
+## Database
 
-Из корня репозитория:
+From the repository root:
 
 ```bash
 docker compose -f infra/local.compose.yaml up
 ```
 
-Поднимает Postgres (`localhost:5433`), накатывает миграции, затем API (`localhost:8000`) и pgAdmin (`http://127.0.0.1:5051`).
+Starts Postgres (`localhost:5433`), applies migrations, then the API (`localhost:8000`) and pgAdmin (`http://127.0.0.1:5051`).
 
-## Переменные окружения
+## Environment variables
 
-Локальный `backend/.env`:
+Local `backend/.env`:
 
 ```bash
 POSTGRES_HOST=localhost
@@ -39,15 +39,15 @@ JWT_REFRESH_EXPIRATION_TIME=259200
 JWT_COOKIE_SECURE=false
 ```
 
-`APP_ENV` принимает только `dev`, `staging` или `prod`. Для `dev` и `staging` оставь `JWT_COOKIE_SECURE=false`. Для `prod` нужно `JWT_COOKIE_SECURE=true`.
+`APP_ENV` accepts only `dev`, `staging`, or `prod`. For `dev` and `staging`, leave `JWT_COOKIE_SECURE=false`. For `prod`, set `JWT_COOKIE_SECURE=true`.
 
-Три окружения:
+Three environments:
 
-- **local** — приложение на ноутбуке и локальная база. `APP_ENV=dev`, `backend/.env`, `docker compose -f infra/local.compose.yaml up`.
-- **stage** — приложение в контейнере на ноутбуке и удалённая база Supabase. `APP_ENV=staging`, `backend/.env.supabase`, `docker compose -f infra/stage-compose.yaml up`.
-- **prod** — приложение задеплоено на Render: https://second-brain-api-19lq.onrender.com. `APP_ENV=prod`, секреты в Environment сервиса.
+- **local** — the app on the laptop and a local database. `APP_ENV=dev`, `backend/.env`, `docker compose -f infra/local.compose.yaml up`.
+- **stage** — the app in a container on the laptop and a remote Supabase database. `APP_ENV=staging`, `backend/.env.supabase`, `docker compose -f infra/stage-compose.yaml up`.
+- **prod** — the API is deployed on Render: https://second-brain-api-19lq.onrender.com. `APP_ENV=prod`, secrets in the service Environment.
 
-`backend/.env.supabase.example` — шаблон окружения для доступа к удалённой базе на Supabase. Поля те же, что у локального `.env`, плюс `POSTGRES_SSLMODE=require` и хост проекта:
+`backend/.env.supabase.example` is the environment template for the remote Supabase database. The fields match the local `.env`, plus `POSTGRES_SSLMODE=require` and the project host:
 
 ```bash
 POSTGRES_HOST=<supabase-host>
@@ -80,9 +80,9 @@ uv run python -m app.main
 
 API: http://127.0.0.1:8000/docs
 
-Те же команды есть в `backend/Makefile`: `make migrate-local`, `make local`, `make migrate-supabase`, `make supabase`.
+The same commands are in `backend/Makefile`: `make migrate-local`, `make local`, `make migrate-supabase`, `make supabase`.
 
-Supabase с ноутбука, `APP_ENV=staging`:
+Supabase from the laptop, `APP_ENV=staging`:
 
 ```bash
 cd backend
@@ -90,13 +90,13 @@ DB_TARGET=supabase uv run alembic upgrade head
 DB_TARGET=supabase uv run python -m app.main
 ```
 
-Тот же стек в контейнерах, из корня:
+The same stack in containers, from the root:
 
 ```bash
 docker compose -f infra/stage-compose.yaml up
 ```
 
-## Фронт
+## Frontend
 
 ```bash
 cd frontend
@@ -104,61 +104,41 @@ pnpm install
 pnpm dev
 ```
 
-UI: http://127.0.0.1:3000. Запросы идут на http://localhost:8000.
+UI: http://127.0.0.1:3000. Requests go to http://localhost:8000.
+
+Production is hosted on Vercel at [second-brain-app-release.vercel.app](https://second-brain-app-release.vercel.app).
 
 ## OpenSpec
-
-Скилы OpenSpec в `.agents/skills/` ставит сам CLI. Файл `.agents/skills/.openspec-target` называет агента, для которого они установлены, и `openspec update` обновляет скилы по этой привязке.
-
-После обновления пакета `@fission-ai/openspec` из корня репозитория:
 
 ```bash
 openspec update
 ```
 
-Команда перезаписывает привязанные скилы в `.agents/skills/` и машинную копию в `~/.agents/skills`. В git попадает diff только тех файлов, чей текст изменился.
+This command updates the OpenSpec skills. OpenSpec's own default skills are stored in `~/.agents/skills`.
 
-Тот же номер версии стоит в CI: `quality-gates.yml` ставит `@fission-ai/openspec@2.2.0`. Версию в этом workflow и `openspec update` обновляют вместе.
+### OpenSpec execution modes
 
-`openspec update` не меняет `.cursor/skills/openspec-superpowers-sdd`. Этот скил — локальный мост к Superpowers. Его меняют отдельно, если новая версия CLI сменит команды вроде `openspec archive` или `openspec instructions apply`.
+In `openspec/config.yaml` each proposal declares a `standard` or `hard` mode, a rationale, and **explicit human approval of the plan before implementation**. A parent epic and dependencies on other changes are optional.
 
-### Режимы выполнения OpenSpec
-
-В `openspec/config.yaml` каждый proposal объявляет режим `standard` или `hard`, обоснование и **явное одобрение плана человеком до реализации**. Опционально указывают родительский epic и зависимости от других изменений.
-
-| Режим | Когда | Что делать |
+| Mode | When | What to do |
 |---|---|---|
-| `standard` | Локальные, низкорисковые изменения | Цикл OpenSpec apply, проверки из задач, обычное ревью feature PR. Локальный `.sdd/`, G1–G4 и ceremony Superpowers не обязательны. Контракт: `.cursor/skills/openspec-superpowers-sdd/execution-contract.md` (раздел Standard mode). |
-| `hard` | Безопасность, миграции, публичные контракты, разрушительные или сквозные изменения | Скил `openspec-superpowers-sdd`, `subagent-driven-development`, локальные evidence, `set-task` / `retry` / `complete-task` / `reset-rejected-task-commit`, ворота G1–G4. Подробно: `docs/sdd/workflow.md` и тот же `execution-contract.md` (Hard mode). |
+| `standard` | Local, low-risk changes | OpenSpec apply loop, checks from the tasks, ordinary feature-PR review. A local `.sdd/`, G1–G4, and Superpowers ceremony are not required. Contract: `.cursor/skills/openspec-superpowers-sdd/execution-contract.md` (Standard mode). |
+| `hard` | Security, migrations, public contracts, destructive or cross-cutting changes | Skill `openspec-superpowers-sdd`, `subagent-driven-development`, local evidence, `set-task` / `retry` / `complete-task` / `reset-rejected-task-commit`, gates G1–G4. Details: `docs/sdd/workflow.md` and the same `execution-contract.md` (Hard mode). |
 
-**Коммиты на задачу.** Каждая закрытая задача `X.Y` — ровно один достижимый коммит с трейлером `OpenSpec-Task: <change-id>#X.Y` в теле сообщения. Feature PR помечают один раз: `OpenSpec-Change: <change-id>` (шаблон в `.github/pull_request_template.md`). В `.md` файлы `openspec:` маркеры не ставят.
+### Task progress tracking
 
-**Сброс после проваленного ревью (hard).** После `retry` с провалом вызовите `python3 scripts/sdd_state.py reset-rejected-task-commit <change> --task <id>`. По умолчанию soft reset (`git reset --soft`); `--hard` — только если оставлять diff небезопасно. Следующий коммит задачи снова несёт один `OpenSpec-Task`.
+The state of one implementation session lives in `.sdd/<change>/workflow-state.yaml`. It records the stage, the active task, and the next step so work can resume. The task is kept in `openspec/changes/<change>/tasks.md`. Implementation draft items are in `.sdd/<change>/superpowers/progress.md`.
 
-**Непрерывная hard-сессия.** После чистого ревью, галочки, ledger и `complete-task` сразу `set-task` на следующую незавершённую задачу в той же сессии. Остановка — только при `all_done`, блокировке, неоднозначности или явном прерывании пользователя.
-
-**Валидатор трейлеров.** `python3 scripts/validate_task_commits.py validate-active` — в CI (`.github/workflows/quality-gates.yml`) на каждом PR; перед прохождением G3 в hard-mode `sdd_state` проверяет трейлеры для изменения.
-
-**Тесты SDD.** Полный `python3 -m unittest discover -s tests/sdd` запускается в том же CI и один раз в evidence G4, если change трогает SDD-скрипты или `tests/sdd`. Перед каждым коммитом задачи его не запускают, и pre-commit его не вызывает. На задаче запускают модуль тестов по изменённым файлам. Задачи продукта `tests/sdd` не гоняют.
-
-**Pull request.** Feature PR не создаётся без явного «да» в текущем чате. После G4 агент останавливается и спрашивает. `archive` переносит change инструментами OpenSpec, делает локальный коммит и сразу удаляет `.sdd/<change>`. После этого предлагает MR: push и `gh pr create` только если человек согласен.
-
-### Отслеживание процесса задачи
-
-Состояние одной сессии реализации лежит в `.sdd/<change>/workflow-state.yaml`. Файл в формате JSON.
-
-| Поле | Смысл |
+| Field | Meaning |
 |---|---|
-| `change_id` | Имя изменения OpenSpec, к которому относится файл. |
-| `stage` | Фаза: `discovery`, `planning`, `implementation_ready`, `implementation`, `verification`, `pr_open`, `awaiting_archive`, `archived`. |
-| `status` | `active` — работу можно продолжать. `blocked` — стоп до явного `unblock`. |
-| `active_task` | Номер пункта из `tasks.md`, который сейчас выполняется. `null` — ни один не в работе. |
-| `next_action` | Точный следующий шаг для новой сессии. |
-| `current_role` | Кто ведёт сессию: координатор, автор спеки, ревьюер или `human_owner`. |
-| `gates.g1`–`g4` | Ворота. `passed` — пройдено, `pending` — ещё нет, `failed` — не пройдено. G1 — строгая проверка спеки, G2 — одобрение плана, G3 — все пункты закрыты, G4 — финальное ревью. |
-| `retry` | Сколько раз текущую задачу вернули на доработку, и потолок `max_review_retries`. |
-| `blockers` | История причин остановки. Текущий стоп — это `status: blocked`, не само наличие записей в списке. |
-| `pull_request` | URL и head SHA feature PR. Команда `archive` спрашивает GitHub, влит ли этот URL. |
-| `archive` | Поля на случай ручной отметки. Команда `archive` их не пишет: после коммита локальный state удаляется. |
-
-Дополнительно список задач и галочки ведутся в `openspec/changes/<change>/tasks.md`. Закрытые после ревью пункты реализации — в `.sdd/<change>/superpowers/progress.md`.
+| `change_id` | Name of the OpenSpec change this file belongs to. |
+| `stage` | Phase: `discovery`, `planning`, `implementation_ready`, `implementation`, `verification`, `pr_open`, `awaiting_archive`, `archived`. |
+| `status` | `active` — work can continue. `blocked` — stop until an explicit `unblock`. |
+| `active_task` | Number of the `tasks.md` item currently in progress. `null` — none is in progress. |
+| `next_action` | The exact next step for a new session. |
+| `current_role` | Who is leading the session: coordinator, spec author, reviewer, or `human_owner`. |
+| `gates.g1`–`g4` | Gates. `passed` — done, `pending` — not yet, `failed` — not passed. G1 is a strict spec check, G2 is plan approval, G3 is every item closed, G4 is the final review. |
+| `retry` | How many times the current task was sent back, and the `max_review_retries` ceiling. |
+| `blockers` | History of stop reasons. The current stop is `status: blocked`, not the mere presence of entries in the list. |
+| `pull_request` | URL and head SHA of the feature PR. The `archive` command asks GitHub whether that URL is merged. |
+| `archive` | Fields for a manual mark. The `archive` command does not write them: after the commit, the local state is deleted. |
