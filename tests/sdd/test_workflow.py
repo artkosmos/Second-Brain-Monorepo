@@ -94,6 +94,7 @@ class _WorkflowRetry(TypedDict):
 
 
 class _WorkflowState(TypedDict):
+    stage: str
     status: str
     active_task: str | None
     retry: _WorkflowRetry
