@@ -1,5 +1,7 @@
 # openspec: t03-feature-modules 4.3
 # openspec: t11-api-docker 1.2
+# openspec: t21-async-sqlalchemy 2.1
+import asyncio
 from pathlib import Path
 from typing import Literal
 
@@ -39,7 +41,7 @@ def test_lifespan_runs_alembic_check_only_in_dev(
             pass
     finally:
         client.close()
-        application.state.engine.dispose()
+        asyncio.run(application.state.engine.dispose())
 
     if app_env == "dev":
         assert len(calls) == 1

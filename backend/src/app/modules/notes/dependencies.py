@@ -1,5 +1,6 @@
 # openspec: t03-feature-modules 2.2
 # openspec: t03-feature-modules 3.1
+# openspec: t21-async-sqlalchemy 2.1
 from typing import Annotated
 
 from fastapi import Depends

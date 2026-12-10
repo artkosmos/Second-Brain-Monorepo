@@ -5,6 +5,8 @@
 # openspec: t11-api-docker 1.1
 # openspec: t11-api-docker 1.2
 # openspec: t11-api-docker 3.2
+# openspec: t21-async-sqlalchemy 2.1
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -37,8 +39,9 @@ def resolve_alembic_ini(start: Path | None = None) -> Path:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if app.state.settings.app_env == "dev":
-        check(Config(resolve_alembic_ini()))
+        await asyncio.to_thread(check, Config(resolve_alembic_ini()))
     yield
+    await app.state.engine.dispose()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:

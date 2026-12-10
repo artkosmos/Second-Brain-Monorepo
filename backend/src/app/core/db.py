@@ -1,13 +1,19 @@
 # openspec: t03-feature-modules 2.1
 # openspec: t03-feature-modules 4.1
-from collections.abc import Iterator
+# openspec: t21-async-sqlalchemy 2.1
+import ssl
+from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Annotated
 
 from fastapi import Depends, Request
-from sqlalchemy import create_engine
-from sqlalchemy.engine import Engine
-from sqlalchemy.orm import DeclarativeBase, Session, mapped_column, sessionmaker
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.orm import DeclarativeBase, mapped_column
 from sqlalchemy.sql import func
 
 from app.core.settings import Settings
@@ -17,11 +23,33 @@ class Base(DeclarativeBase):
     pass
 
 
+def async_connect_args(settings: Settings) -> dict[str, object]:
+    args: dict[str, object] = {
+        "prepared_statement_cache_size": 0,
+        "statement_cache_size": 0,
+        "server_settings": {"statement_timeout": "5000"},
+    }
+    if settings.postgres_sslmode == "require":
+        context = ssl.create_default_context()
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        args["ssl"] = context
+    return args
+
+
 def create_engine_and_session_factory(
     settings: Settings,
-) -> tuple[Engine, sessionmaker[Session]]:
-    engine = create_engine(settings.database_url, echo=True)
-    session_factory = sessionmaker(bind=engine, expire_on_commit=False)
+) -> tuple[AsyncEngine, async_sessionmaker[AsyncSession]]:
+    engine = create_async_engine(
+        settings.database_url,
+        echo=True,
+        pool_size=5,
+        max_overflow=5,
+        pool_pre_ping=True,
+        pool_recycle=300,
+        connect_args=async_connect_args(settings),
+    )
+    session_factory = async_sessionmaker(bind=engine, expire_on_commit=False)
     return engine, session_factory
 
 
@@ -41,18 +69,12 @@ updated_at_datetime = Annotated[
 ]
 
 
-def create_tables(engine: Engine) -> None:
-    Base.metadata.create_all(engine)
-
-
-def delete_tables(engine: Engine) -> None:
-    Base.metadata.drop_all(engine)
-
-
-def get_session(request: Request) -> Iterator[Session]:
-    session_factory: sessionmaker[Session] = request.app.state.session_factory
-    with session_factory() as session:
+async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
+    session_factory: async_sessionmaker[AsyncSession] = (
+        request.app.state.session_factory
+    )
+    async with session_factory() as session:
         yield session
 
 
-type SessionDep = Annotated[Session, Depends(get_session)]
+type SessionDep = Annotated[AsyncSession, Depends(get_session)]

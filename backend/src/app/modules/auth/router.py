@@ -1,5 +1,6 @@
 # openspec: t03-feature-modules 2.2
 # openspec: t03-feature-modules 3.3
+# openspec: t21-async-sqlalchemy 2.1
 from fastapi import APIRouter, HTTPException, Response
 
 from app.core.security import (
@@ -26,7 +27,7 @@ async def login(
     response: Response,
 ) -> None:
     try:
-        user_id, refresh_token = service.login(
+        user_id, refresh_token = await service.login(
             payload.email,
             payload.password.get_secret_value(),
             settings,
@@ -50,7 +51,7 @@ async def register(
     response: Response,
 ) -> None:
     try:
-        user_id, refresh_token = service.register(
+        user_id, refresh_token = await service.register(
             payload.email,
             payload.password.get_secret_value(),
             settings,
@@ -73,7 +74,7 @@ async def refresh_token(
     service: AuthServiceDep,
     token_payload: RefreshTokenPayloadDep,
 ) -> None:
-    refreshed = service.refresh(
+    refreshed = await service.refresh(
         token_payload["user_id"], token_payload["jti"], settings
     )
 
@@ -103,6 +104,6 @@ async def logout(
             payload = None
 
         if payload is not None:
-            service.logout(payload["jti"])
+            await service.logout(payload["jti"])
 
     clear_auth_cookies(response=response, settings=settings)

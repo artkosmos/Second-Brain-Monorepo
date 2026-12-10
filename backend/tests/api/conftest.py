@@ -1,29 +1,35 @@
-from collections.abc import Iterator
+# openspec: t21-async-sqlalchemy 2.1
+import asyncio
+from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 
 import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from psycopg import Connection
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.pool import NullPool
 
 from app.core.db import get_session
 from app.core.settings import load_settings
 from app.main import create_app
 from app.modules.notes.schemas import NoteCreate, NoteResponse
-from tests.db_url import postgres_url
+from tests.db_url import async_postgres_url
 
 _jwt_cookie_name = load_settings().jwt_cookie_name
 _DEFAULT_TEST_PASSWORD = "secret123"
 
 
 @pytest.fixture
-def db_session(postgresql: Connection) -> Iterator[Session]:
+def db_engine(postgresql: Connection) -> Iterator[AsyncEngine]:
     info = postgresql.info
-    engine = create_engine(
-        postgres_url(
+    engine = create_async_engine(
+        async_postgres_url(
             user=info.user,
             password=info.password,
             host=info.host,
@@ -32,22 +38,22 @@ def db_session(postgresql: Connection) -> Iterator[Session]:
         ),
         poolclass=NullPool,
     )
-    session = sessionmaker(bind=engine, expire_on_commit=False)()
     try:
-        yield session
+        yield engine
     finally:
-        session.close()
-        engine.dispose()
+        asyncio.run(engine.dispose())
 
 
 @contextmanager
-def _app_client(db_session: Session) -> Iterator[TestClient]:
+def _app_client(db_engine: AsyncEngine) -> Iterator[TestClient]:
     settings = load_settings().model_copy(update={"jwt_cookie_secure": False})
     application = create_app(settings)
     assert application.state.settings is settings
+    session_factory = async_sessionmaker(db_engine, expire_on_commit=False)
 
-    def override_get_session() -> Iterator[Session]:
-        yield db_session
+    async def override_get_session() -> AsyncIterator[AsyncSession]:
+        async with session_factory() as session:
+            yield session
 
     application.dependency_overrides[get_session] = override_get_session
     client = TestClient(application)
@@ -55,12 +61,12 @@ def _app_client(db_session: Session) -> Iterator[TestClient]:
         yield client
     finally:
         client.close()
-        application.state.engine.dispose()
+        asyncio.run(application.state.engine.dispose())
 
 
 @pytest.fixture
-def api_client(db_session: Session) -> Iterator[TestClient]:
-    with _app_client(db_session) as client:
+def api_client(db_engine: AsyncEngine) -> Iterator[TestClient]:
+    with _app_client(db_engine) as client:
         yield client
 
 
@@ -85,8 +91,8 @@ def auth_client(api_client: TestClient) -> TestClient:
 
 
 @pytest.fixture
-def other_auth_client(db_session: Session) -> Iterator[TestClient]:
-    with _app_client(db_session) as client:
+def other_auth_client(db_engine: AsyncEngine) -> Iterator[TestClient]:
+    with _app_client(db_engine) as client:
         register_user(client, "other@example.com")
         yield client
 
