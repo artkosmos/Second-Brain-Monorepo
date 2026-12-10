@@ -19,7 +19,7 @@
 ## 5. Concurrency proof and ADR
 
 - [x] 5.1 Add a test where `SELECT pg_sleep(2)` and `SELECT 1` run on two sessions and `SELECT 1` returns in under 500 ms. Add a test where a statement longer than 5 seconds is cancelled. Assert `GET /debug/slow` is 404. Covers scenarios "Sleep does not stall a parallel query", "Overlong statement is cancelled", and "Debug sleep route is absent". Verify with `cd backend && uv run pytest tests/test_async_concurrency.py tests/api -v`.
-- [ ] 5.2 Repeat the `HEAD /` measurement from task 1.1 against the async app, with the sleep route only in the working tree, and write the after time into `decision-log.md`. Add `docs/adr/0001-async-sqlalchemy.md` for the driver, the cache disable, the TLS mapping, and the pool of 5 + 5. Remove the route before the commit. Covers scenario "Debug sleep route is absent". Verify the log has both times, the ADR file exists, and `rg -n "debug/slow" backend/src` finds nothing.
+- [x] 5.2 Repeat the `HEAD /` measurement from task 1.1 against the async app, with the sleep route only in the working tree, and write the after time into `decision-log.md`. Add `docs/adr/0001-async-sqlalchemy.md` for the driver, the cache disable, the TLS mapping, and the pool of 5 + 5. Remove the route before the commit. Covers scenario "Debug sleep route is absent". Verify the log has both times, the ADR file exists, and `rg -n "debug/slow" backend/src` finds nothing.
 
 ## Workflow follow-up
 

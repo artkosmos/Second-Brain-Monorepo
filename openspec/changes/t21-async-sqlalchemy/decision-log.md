@@ -54,3 +54,6 @@
 - `HEAD /` during the five sleeps: 9.729 s.
 - The five sleeps finished one after another at 2.014 s, 4.017 s, 6.022 s,
   8.026 s, and 10.028 s.
+- 2026-12-10, async app, same procedure. `HEAD /` during the five sleeps:
+  0.001 s. The five sleeps finished together at 2.021 s, 2.022 s, 2.022 s,
+  2.022 s, and 2.022 s. The route was deleted before the commit.
