@@ -21,7 +21,9 @@ jobs:
           node-version: "24"
       - run: npm install -g @fission-ai/openspec@2.2.0
       - run: openspec validate --all --strict
-      - run: python3 scripts/validate_task_commits.py validate-active
+      - run: >-
+          python3 scripts/validate_task_commits.py validate-active
+          ${{ github.base_ref && format('--base origin/{0}', github.base_ref) || '' }}
       - run: python3 -m unittest discover -s tests/sdd -v
 
   backend-static:

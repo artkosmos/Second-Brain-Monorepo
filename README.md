@@ -118,27 +118,28 @@ This command updates the OpenSpec skills. OpenSpec's own default skills are stor
 
 ### OpenSpec execution modes
 
-In `openspec/config.yaml` each proposal declares a `standard` or `hard` mode, a rationale, and **explicit human approval of the plan before implementation**. A parent epic and dependencies on other changes are optional.
+Type `/openspec-sdd` to plan or implement an OpenSpec change. Each proposal records a `standard` or `hard` mode, its rationale, and the human approval of the plan. A parent epic and dependencies on other changes are optional.
 
-| Mode | When | What to do |
+| Mode | When | What happens |
 |---|---|---|
-| `standard` | Local, low-risk changes | OpenSpec apply loop, checks from the tasks, ordinary feature-PR review. A local `.sdd/`, G1–G4, and Superpowers ceremony are not required. Contract: `.cursor/skills/openspec-superpowers-sdd/execution-contract.md` (Standard mode). |
-| `hard` | Security, migrations, public contracts, destructive or cross-cutting changes | Skill `openspec-superpowers-sdd`, `subagent-driven-development`, local evidence, `set-task` / `retry` / `complete-task` / `reset-rejected-task-commit`, gates G1–G4. Details: `docs/sdd/workflow.md` and the same `execution-contract.md` (Hard mode). |
+| `standard` | Local, low-risk changes | Tasks in order, the checks each task names, one trailer commit per task, one final review before the PR. No `.sdd/` state or gates. |
+| `hard` | Security, migrations, public contracts, destructive or cross-cutting changes | One implementer and one task reviewer per task, local state in `.sdd/`, retries, commit after a clean task review, gates G1–G4. |
+
+Both modes end the final review with an archive commit, before the feature PR opens; the `OpenSpec / Archived` CI job fails while the PR's change is still active. Details: `docs/sdd/workflow.md`. Agent procedures: `.cursor/skills/openspec-superpowers-sdd/execution-contract.md`.
 
 ### Task progress tracking
 
-The state of one implementation session lives in `.sdd/<change>/workflow-state.yaml`. It records the stage, the active task, and the next step so work can resume. The task is kept in `openspec/changes/<change>/tasks.md`. Implementation draft items are in `.sdd/<change>/superpowers/progress.md`.
+Hard-mode state lives in `.sdd/<change>/workflow-state.yaml`. It records the stage, the active task, and the next step so work can resume. Tasks stay in `openspec/changes/<change>/tasks.md`. The per-task review ledger is `.sdd/<change>/superpowers/progress.md`.
 
 | Field | Meaning |
 |---|---|
 | `change_id` | Name of the OpenSpec change this file belongs to. |
-| `stage` | Phase: `discovery`, `planning`, `implementation_ready`, `implementation`, `verification`, `pr_open`, `awaiting_archive`, `archived`. |
+| `stage` | Phase: `discovery`, `planning`, `implementation_ready`, `implementation`, `verification`, `archived`, `pr_open`. |
 | `status` | `active` — work can continue. `blocked` — stop until an explicit `unblock`. |
 | `active_task` | Number of the `tasks.md` item currently in progress. `null` — none is in progress. |
 | `next_action` | The exact next step for a new session. |
 | `current_role` | Who is leading the session: coordinator, spec author, reviewer, or `human_owner`. |
-| `gates.g1`–`g4` | Gates. `passed` — done, `pending` — not yet, `failed` — not passed. G1 is a strict spec check, G2 is plan approval, G3 is every item closed, G4 is the final review. |
+| `gates.g1`–`g4` | `passed`, `pending`, or `failed`. G1 is a strict spec check, G2 is plan approval, G3 is every task closed with a clean review, G4 is the final review. G4 also stores the reviewed commit in `head_sha`. |
 | `retry` | How many times the current task was sent back, and the `max_review_retries` ceiling. |
 | `blockers` | History of stop reasons. The current stop is `status: blocked`, not the mere presence of entries in the list. |
-| `pull_request` | URL and head SHA of the feature PR. The `archive` command asks GitHub whether that URL is merged. |
-| `archive` | Fields for a manual mark. The `archive` command does not write them: after the commit, the local state is deleted. |
+| `pull_request` | URL and head SHA of the feature PR. `cleanup` asks GitHub whether that URL is merged. |

@@ -1,101 +1,49 @@
 # Local SDD workflow test
 
-`tests/sdd/test_workflow.py` is an integration test that exercises the
-installed OpenSpec 2.2 CLI and the local SDD utilities in a fresh temporary Git
-repository. It makes no network calls, does not write to GitHub, and does not
-modify application code or this repository's active OpenSpec state.
-
-## Execution modes and validator coverage
-
-Repository guidance in `docs/sdd/workflow.md` and `README.md` describes
-`standard` versus `hard` execution, human mode approval, epic links in proposal
-metadata, per-task `OpenSpec-Task` trailers, and continuous hard-mode execution
-after `complete-task`. This integration test models a **hard**-mode lifecycle
-only: local state, evidence, retries, G1–G4, and task-commit rules.
-
-The main workflow test:
-
-- Records one reachable commit per completed task with
-  `OpenSpec-Task: workflow-test#<task-id>`.
-- On the first task, exercises failed review → `retry` →
-  `reset-rejected-task-commit` (soft default) so the rejected trailer disappears
-  from history before a replacement commit carries the task trailer again.
-- Runs `python3 scripts/validate_task_commits.py validate-active` before G3,
-  matching the PR **Quality gates** job in `.github/workflows/quality-gates.yml`.
-- Relies on production `set-gate g3` to run the same per-change validator that
-  hard mode uses before G3 can pass.
-
-Dedicated unit tests in `tests/sdd/test_validate_task_commits.py`,
-`tests/sdd/test_reset_rejected_task_commit.py`, and related `tests/sdd/` modules
-cover trailer matching, duplicates, and reset hard/soft behavior without a full
-lifecycle run.
+`tests/sdd/test_workflow.py` is an integration test. It runs the installed
+OpenSpec 2.2 CLI and the local SDD utilities in a fresh temporary Git
+repository. It makes no network calls, writes nothing to GitHub, and leaves
+this repository's OpenSpec state alone. It models a **hard**-mode lifecycle;
+`docs/sdd/workflow.md` describes both modes.
 
 ## What it proves
 
-The workflow test initializes OpenSpec with `--tools none --no-animation`, creates a
-new documentation/tooling change through the CLI, and writes OpenSpec 2.2
-artifacts using the schema's real proposal, spec-delta, and task formats. Its
-delta contains a normative SHALL requirement and a GIVEN/WHEN/THEN scenario.
-The design artifact is deliberately omitted: the recorded decision states that
-the documentation-only change has no design-triggering cross-layer,
-migration, public-contract, security, or non-obvious trade-off. A decision log
-records this choice.
+- Planning: the test creates a change through the CLI with a SHALL
+  requirement, a GIVEN/WHEN/THEN scenario, tasks, and a decision log that
+  explains why `design.md` is omitted. `openspec validate --strict` passes
+  before G1 and G2.
+- Task loop: for each task the test reads real apply JSON, checks the
+  `sourcePath` line, flips only that checkbox, and confirms progress grows by
+  one. The first task fails review once, records `retry`, and has no
+  `OpenSpec-Task` commit until a clean review. `complete-task` refuses without
+  that commit.
+- G3: `validate-active` passes, then G3 passes through the production checks:
+  OpenSpec completion, the exact `progress.md` ledger, and task trailers.
+- Verification: a finding exhausts its retries, blocks the state, and rejects
+  task switching. A handoff still works. Human `unblock` keeps the active task
+  and retry count, and a clean review completes it. G4 accepts the final-review
+  verdict block with `Scenario coverage: COMPLETE`. A manual block stops
+  `archive`, and `verification -> pr_open` is refused.
+- Archive before the PR: `check-pr` fails while the change is active. After
+  G4, `archive` commits the archived change on the same branch with
+  `OpenSpec-Change`, syncs the delta into `openspec/specs/`, and
+  `openspec validate --all --strict` and `check-pr` pass. Then `pr_open` and
+  `set-pr`. `validate-active --base base` validates the trailers of the
+  archived change from its `tasks.md`.
+- Cleanup: with a fake `gh` reporting the PR open, `cleanup` fails and keeps
+  `.sdd/`. Once the PR is merged, `cleanup` deletes `.sdd/<change>`, and a
+  second run does nothing.
 
-The test runs `openspec validate <change> --strict`, then drives the real
-`scripts/sdd_state.py` with subprocesses through G1/G2, planning,
-implementation readiness, and implementation. For every task it calls real
-`openspec instructions apply --change ... --json`, derives the canonical ID
-from the checkbox number in `tasks.md`, such as `1.1`, verifies the returned `sourcePath`, line, unchecked
-text, and then edits only that checkbox. A second apply call must report the
-task done and progress incremented. It creates real `brief.md`, `report.md`,
-`review.md`, and diff/evidence references under each canonical task directory,
-and maintains the exact machine-checked `progress.md` ledger.
+The unit suite in `tests/sdd/test_sdd_state.py` adds the edge cases: gates
+pass only in their stages, archive commits `docs/sdd/project-patterns.md`
+with `openspec/` and refuses any other file changed
+since the G4 commit and every unready state, `pr_open` needs an archived
+change, feedback after archive needs `unarchive`, and old state files migrate
+on load. `tests/sdd/test_openspec_archive.py` covers the archive commit,
+`unarchive`, and `check-pr`. `tests/sdd/test_validate_task_commits.py` covers
+trailer matching, duplicates, and archived changes.
 
-## Safety and lifecycle evidence
+## Not covered
 
-At verification, starting each preparation/finding task atomically leaves G4
-pending and records two distinct failed-review evidence files for a finding.
-Retry exhaustion blocks the state, records its retry-exhaustion blocker, and
-rejects task switching. A handoff remains available. Human `unblock` preserves
-the active task and retry history; a passing review completes that same task
-and resets retries. Only a fresh final review then passes G4. The test applies
-a new manual block with no active task and asserts that verification-to-PR is
-denied by the distinct blocked-only transition message.
-
-For the main workflow test, each completed implementation task records one
-reachable commit with `OpenSpec-Task: workflow-test#<task-id>`. Before G3 the
-test runs `python3 scripts/validate_task_commits.py validate-active` to mirror
-the PR quality gate. G3 then passes only through the production command's real
-OpenSpec status/instruction checks, the task-commit validator, and the progress
-ledger. G4 consumes the exact
-production final-review headers, blocker counts, and verification evidence.
-Only then is deterministic fake PR metadata recorded. `archive` asks a fake
-`gh` whether the feature PR is merged. When it is, the command runs the real
-`scripts/openspec_archive.py archive`, commits locally, and deletes local
-state. A second `archive` proves idempotency and, immediately after that
-subprocess returns, asserts that both the change state and cleanup tombstone
-are absent.
-
-The unit suite complements the workflow test with lifecycle defenses: G3/G4 cannot
-pass outside implementation/verification, direct task work in `pr_open` is
-rejected, and unresolved feedback re-enters implementation with G3/G4
-invalidation while PR metadata remains intact. It also proves that active,
-blocked, or stale-G4 PR state cannot await archive, and that resolved feedback
-requires fresh G3/G4 before returning to `pr_open`.
-
-## Observed checks
-
-- `openspec --version` matches `2.2.x`; the test skips only when the executable
-  is absent.
-- `openspec validate workflow-test --strict` passes before task execution.
-- Real apply JSON reports the latest source line and `0/2`, `1/2`, then `2/2`
-  progress around exact checkbox updates; `openspec list --json` agrees.
-- Production G3 and G4 commands accept the exact local evidence artifacts.
-- `openspec validate --all --strict` passes after real archiving.
-
-## Remaining hosted validation
-
-This is intentionally a local, file-only workflow test. It does not claim that a live
-GitHub lifecycle was tested. The remaining hosted validation is the first real
-feature PR. Archive PR creation is a manual `archive` command, not a GitHub
-Action.
+The test is local and file-only. It does not exercise a live GitHub PR; the
+first real feature PR does.

@@ -3,44 +3,38 @@ schema: spec-driven
 context: |
   FastAPI backend and Next.js frontend. Docs and specifications live in Git.
   OpenSpec owns proposals, specs, designs, tasks, and archives; Superpowers owns
-  implementation and review.
+  implementation and review. Before writing the proposal or specs, read
+  docs/sdd/project-patterns.md and follow it.
 
 rules:
   proposal:
     # openspec: add-execution-modes-and-task-commits 1.1
     - State scope, non-goals, risks, and affected capabilities.
-    - Declare an execution mode of `standard` or `hard` and the rationale for that choice.
-    - Record explicit human approval of the plan and execution mode before implementation.
+    - In `## Scope`, declare an execution mode of `standard` or `hard` and the rationale for that choice.
+    - In `## Scope`, record the explicit human approval of the plan and mode, with its date, before implementation.
     - Optionally link a parent-epic identifier and prerequisite or related change dependencies.
+    - Do not re-decide a rule from `docs/sdd/project-patterns.md`. A change that departs from a pattern names the pattern in `## Risks` and gives the reason in `decision-log.md`.
   specs:
     - Use normative SHALL or MUST requirements and GIVEN/WHEN/THEN scenarios, including edge and error cases.
+    - Every decision in `decision-log.md` that changes behavior appears as a requirement or scenario in a delta spec.
   design:
     - Required for cross-layer, migration, public-contract, auth/security, destructive, or non-obvious trade-off changes.
   tasks:
     - Order by dependency; make each task small enough for one implementer.
-    - Include verification evidence and use checkboxes as durable progress.
+    - Name the delta-spec scenarios each task covers and the verification command or manual check.
+    - Use checkboxes as durable progress.
 
 operations:
+  # openspec: sdd-flow-simplify 3.3
   apply:
     guidance:
-      - Do not begin before human plan approval and implementation_ready.
-      - Implement in a new user-created chat through the project bridge skill.
-      - >-
-        Mark each new or changed unit or module with `openspec: <change-id> <task-id>`.
-        Leave older markers. Do not copy the spec into code. Do not put
-        `openspec:` markers in any Markdown (`.md`) file.
-      - >-
-        Run `tests/sdd` only for the module a task changed. Full
-        `python3 -m unittest discover -s tests/sdd` belongs in CI and once at
-        G4, not before every commit. Product tasks do not run `tests/sdd`.
-      - >-
-        Do not push or open a feature pull request until the human explicitly
-        says yes in this chat.
+      - Start only through `/openspec-sdd` in a new chat, after the proposal records human approval.
+      - Follow `.cursor/skills/openspec-superpowers-sdd/execution-contract.md`; it overrides the generic apply loop.
+      - Do not push or open a pull request until the human explicitly says yes in this chat.
   archive:
     guidance:
-      - Archive only after the feature PR is merged, checks are green, and the human asks to archive.
-      - >-
-        `archive` moves the change with OpenSpec, commits locally, and deletes
-        `.sdd/<change>`. Then offer a merge request. Push and `gh pr create`
-        only if the human says yes.
+      - Archive right after a clean final review, in its own commit, before the feature PR opens.
+      - Run one `decision-log-rollup` pass first; approved patterns in `docs/sdd/project-patterns.md` land in the archive commit.
+      - Nothing outside `openspec/` and `docs/sdd/project-patterns.md` may change after the final review that the archive relies on.
+      - For PR feedback, run `python3 scripts/openspec_archive.py unarchive <change>` before any fix.
       - Do not resolve specification conflicts automatically.

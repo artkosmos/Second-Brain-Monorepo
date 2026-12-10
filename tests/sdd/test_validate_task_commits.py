@@ -229,6 +229,43 @@ class TaskCommitValidatorTests(unittest.TestCase):
         ):
             self.validate()
 
+    def archive_on_branch(self, trailer_tasks: tuple[str, ...]) -> None:
+        self.seed_repo()
+        subprocess.run(["git", "switch", "-qc", "feature"], cwd=self.repo, check=True)
+        for task_id in trailer_tasks:
+            path = self.repo / f"task-{task_id}.txt"
+            path.write_text(f"{task_id}\n", encoding="utf-8")
+            subprocess.run(["git", "add", path.name], cwd=self.repo, check=True)
+            self.git_commit(f"feat: {task_id}", f"OpenSpec-Task: {CHANGE}#{task_id}")
+        archived = self.repo / "openspec" / "changes" / "archive" / f"2026-12-10-{CHANGE}"
+        archived.mkdir(parents=True)
+        (archived / "tasks.md").write_text(
+            "# Tasks\n\n- [x] 1.1 First\n- [x] 1.2 Second\n- [ ] 1.3 Open\n",
+            encoding="utf-8",
+        )
+        subprocess.run(["git", "add", "openspec"], cwd=self.repo, check=True)
+        self.git_commit(f"chore(openspec): archive {CHANGE}", f"OpenSpec-Change: {CHANGE}")
+
+    def no_active_changes(self) -> mock._patch[object]:
+        return mock.patch.object(self.validator, "active_change_names", return_value=[])
+
+    def test_branch_archived_change_with_all_trailers_passes(self) -> None:
+        # openspec: sdd-flow-simplify 1.2
+        self.archive_on_branch(("1.1", "1.2"))
+        with self.no_active_changes():
+            self.validator.validate_active_changes(self.repo, "main")
+
+    def test_branch_archived_change_with_missing_trailer_fails(self) -> None:
+        # openspec: sdd-flow-simplify 1.2
+        self.archive_on_branch(("1.1",))
+        with (
+            self.no_active_changes(),
+            self.assertRaisesRegex(self.validator.TaskCommitError, "1.2"),
+        ):
+            self.validator.validate_active_changes(self.repo, "main")
+        with self.no_active_changes():
+            self.validator.validate_active_changes(self.repo, None)
+
 
 class TaskCommitValidatorIntegrationTests(unittest.TestCase):
     """CLI and quality-gate invocation paths for the task-commit validator."""
@@ -250,10 +287,24 @@ class TaskCommitValidatorIntegrationTests(unittest.TestCase):
             self.validator, "validate_active_changes"
         ) as active_mock, mock.patch.object(
             self.validator, "repo_root", return_value=ROOT
-        ):
+        ), mock.patch.dict(os.environ, {"GITHUB_BASE_REF": ""}):
             exit_code = self.validator.main(["validate-active"])
         self.assertEqual(exit_code, 0)
-        active_mock.assert_called_once_with(ROOT)
+        active_mock.assert_called_once_with(ROOT, None)
+
+    def test_cli_validate_active_uses_explicit_or_ci_base(self) -> None:
+        # openspec: sdd-flow-simplify 1.2
+        for argv, environment, expected in (
+            (["validate-active", "--base", "origin/dev"], {"GITHUB_BASE_REF": "main"}, "origin/dev"),
+            (["validate-active"], {"GITHUB_BASE_REF": "main"}, "origin/main"),
+        ):
+            with self.subTest(argv=argv), mock.patch.object(
+                self.validator, "validate_active_changes"
+            ) as active_mock, mock.patch.object(
+                self.validator, "repo_root", return_value=ROOT
+            ), mock.patch.dict(os.environ, environment):
+                self.assertEqual(self.validator.main(argv), 0)
+            active_mock.assert_called_once_with(ROOT, expected)
 
     def test_cli_validate_single_change(self) -> None:
         # openspec: add-execution-modes-and-task-commits 2.3

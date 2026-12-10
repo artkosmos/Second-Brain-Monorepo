@@ -1,0 +1,14 @@
+---
+description: Superpowers flow exception when the user turns TDD off
+alwaysApply: true
+---
+
+# Superpowers flow
+
+Superpowers keeps its own TDD default. This rule only records the exception.
+
+When this chat says «без TDD», «без TDD подхода», `without TDD`, or `no TDD`,
+do not load `test-driven-development`, do not write new tests, and do not run
+red-green cycles. Keep the rest of the Superpowers flow. Still run checks the
+task already names. Copy this opt-out into any implementer prompt. The
+subagent does not see this chat.

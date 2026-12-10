@@ -126,6 +126,112 @@ def archive_change(root: Path, change: str) -> None:
     require_success(validation, "validate --all")
 
 
+def git(root: Path, *args: str) -> str:
+    try:
+        result = subprocess.run(
+            ["git", *args], cwd=root, text=True, capture_output=True, check=False
+        )
+    except OSError as error:
+        raise ArchiveError("git executable unavailable") from error
+    if result.returncode:
+        detail = result.stderr.strip() or result.stdout.strip()
+        suffix = f": {detail}" if detail else ""
+        raise ArchiveError(f"git {args[0]} failed{suffix}")
+    return result.stdout.strip()
+
+
+def archive_subject(change: str) -> str:
+    return f"chore(openspec): archive {change}"
+
+
+PATTERNS_FILE = "docs/sdd/project-patterns.md"
+
+
+# openspec: sdd-flow-simplify 4.1 4.5
+def commit_archive(root: Path, change: str) -> str:
+    """Archive the change and commit `openspec/` with the approved patterns."""
+    archive_change(root, change)
+    paths = ["openspec"]
+    if (root / PATTERNS_FILE).is_file():
+        paths.append(PATTERNS_FILE)
+    git(root, "add", "--", *paths)
+    staged = subprocess.run(
+        ["git", "diff", "--cached", "--quiet", "--", "openspec"], cwd=root, check=False
+    )
+    if staged.returncode == 0:
+        raise ArchiveError("archive produced no staged OpenSpec changes")
+    git(
+        root, "commit", "-q", "-m", archive_subject(change),
+        "-m", f"OpenSpec-Change: {change}", "--", *paths,
+    )
+    return git(root, "rev-parse", "HEAD")
+
+
+# openspec: sdd-flow-simplify 4.1
+def unarchive_change(root: Path, change: str) -> str:
+    """Revert the newest archive commit of the change; return the revert SHA."""
+    if not CHANGE_ID.fullmatch(change):
+        raise ArchiveError("invalid OpenSpec change ID")
+    if (root / "openspec" / "changes" / change).is_dir():
+        raise ArchiveError(f"change {change} is not archived")
+    subject = archive_subject(change)
+    archive_commit = next(
+        (
+            sha
+            for sha, _, line_subject in (
+                line.partition("\x00")
+                for line in git(root, "log", "--format=%H%x00%s", "HEAD").splitlines()
+            )
+            if line_subject == subject
+        ),
+        None,
+    )
+    if archive_commit is None:
+        raise ArchiveError(f"no archive commit for change {change}")
+    try:
+        git(root, "revert", "--no-edit", archive_commit)
+    except ArchiveError:
+        subprocess.run(
+            ["git", "revert", "--abort"], cwd=root, capture_output=True, check=False
+        )
+        raise
+    if not (root / "openspec" / "changes" / change).is_dir():
+        raise ArchiveError(f"revert did not restore openspec/changes/{change}")
+    return git(root, "rev-parse", "HEAD")
+
+
+CHANGE_MARKER = re.compile(r"(?m)^OpenSpec-Change:[ \t]*(\S*)[ \t]*$")
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+
+
+# openspec: sdd-flow-simplify 4.1
+def check_pull_request(root: Path, body: str) -> str:
+    """Require the change named in a PR body to be archived; return its ID."""
+    text = HTML_COMMENT.sub("", body.replace("\r\n", "\n"))
+    markers = CHANGE_MARKER.findall(text)
+    if len(markers) != 1:
+        raise ArchiveError(
+            "PR body needs exactly one OpenSpec-Change line outside comments"
+        )
+    change = markers[0]
+    if change == "none":
+        return change
+    if not CHANGE_ID.fullmatch(change):
+        raise ArchiveError(f"invalid change ID in OpenSpec-Change: {change!r}")
+    if (root / "openspec" / "changes" / change).exists():
+        raise ArchiveError(
+            f"change {change} is still active; archive it before merge"
+        )
+    archive_root = root / "openspec" / "changes" / "archive"
+    archived_name = re.compile(rf"(?:\d{{4}}-\d{{2}}-\d{{2}}-)?{re.escape(change)}")
+    if not archive_root.is_dir() or not any(
+        item.is_dir() and archived_name.fullmatch(item.name)
+        for item in archive_root.iterdir()
+    ):
+        raise ArchiveError(f"no archive directory for change {change}")
+    return change
+
+
 def repo_root() -> Path:
     try:
         result = subprocess.run(
@@ -144,11 +250,30 @@ def repo_root() -> Path:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    archive = commands.add_parser("archive")
+    archive = commands.add_parser(
+        "archive", help="archive a complete change in its own commit"
+    )
     archive.add_argument("change")
+    unarchive = commands.add_parser(
+        "unarchive", help="revert the newest archive commit of a change"
+    )
+    unarchive.add_argument("change")
+    check_pr = commands.add_parser(
+        "check-pr", help="fail unless the change named in a PR body is archived"
+    )
+    check_pr.add_argument("--body", required=True)
     args = parser.parse_args(argv)
     try:
-        archive_change(repo_root(), args.change)
+        root = repo_root()
+        if args.command == "archive":
+            commit = commit_archive(root, args.change)
+            print(f"archived {args.change} in commit {commit}")
+        elif args.command == "unarchive":
+            commit = unarchive_change(root, args.change)
+            print(f"restored {args.change} in commit {commit}")
+        else:
+            change = check_pull_request(root, args.body)
+            print(f"archive check passed for OpenSpec-Change: {change}")
     except ArchiveError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
