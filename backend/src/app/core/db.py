@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase, mapped_column
+from sqlalchemy.pool import NullPool
 from sqlalchemy.sql import func
 
 from app.core.settings import Settings
@@ -29,12 +30,23 @@ def async_connect_args(settings: Settings) -> dict[str, object]:
         "statement_cache_size": 0,
         "server_settings": {"statement_timeout": "5000"},
     }
-    if settings.postgres_sslmode == "require":
-        context = ssl.create_default_context()
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
-        args["ssl"] = context
+    if settings.postgres_sslmode is None:
+        return args
+    if settings.postgres_sslmode != "require":
+        raise ValueError("POSTGRES_SSLMODE must be unset or require")
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    args["ssl"] = context
     return args
+
+
+def create_migration_engine(settings: Settings) -> AsyncEngine:
+    return create_async_engine(
+        settings.database_url,
+        poolclass=NullPool,
+        connect_args=async_connect_args(settings),
+    )
 
 
 def create_engine_and_session_factory(

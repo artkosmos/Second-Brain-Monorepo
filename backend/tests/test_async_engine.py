@@ -3,6 +3,7 @@ import inspect
 import ssl
 from collections.abc import Mapping
 
+import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.pool import QueuePool
 
@@ -63,3 +64,10 @@ def test_require_tls_uses_context_and_url_has_no_sslmode() -> None:
     assert isinstance(context, ssl.SSLContext)
     assert context.check_hostname is False
     assert context.verify_mode == ssl.CERT_NONE
+
+
+def test_sslmode_other_than_require_is_rejected() -> None:
+    settings = load_settings().model_copy(update={"postgres_sslmode": "verify-full"})
+
+    with pytest.raises(ValueError, match="POSTGRES_SSLMODE"):
+        create_engine_and_session_factory(settings)

@@ -7,7 +7,9 @@ from typing import Literal
 
 import pytest
 from alembic.config import Config
+from sqlalchemy.pool import NullPool
 
+from app.core.db import create_engine_and_session_factory, create_migration_engine
 from app.core.settings import load_settings
 from app.main import create_app, resolve_alembic_ini
 
@@ -47,6 +49,26 @@ async def test_lifespan_runs_alembic_check_only_in_dev(
         assert Path(config.config_file_name or "") == resolve_alembic_ini()
     else:
         assert calls == []
+
+
+def _migration_runner_source() -> str:
+    return (Path(__file__).resolve().parents[1] / "alembic" / "env.py").read_text(
+        encoding="utf-8"
+    )
+
+
+async def test_online_upgrade_avoids_the_application_pool() -> None:
+    assert "create_migration_engine" in _migration_runner_source()
+    settings = load_settings().model_copy(update={"postgres_sslmode": None})
+    app_engine, _session_factory = create_engine_and_session_factory(settings)
+    migration = create_migration_engine(settings)
+    try:
+        assert isinstance(migration.pool, NullPool)
+        assert not isinstance(app_engine.pool, NullPool)
+        assert migration is not app_engine
+    finally:
+        await app_engine.dispose()
+        await migration.dispose()
 
 
 def test_resolve_alembic_ini_finds_backend_file() -> None:

@@ -4,13 +4,11 @@
 import asyncio
 from logging.config import fileConfig
 
-from sqlalchemy import pool
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import create_async_engine
 
 import app.modules
 from alembic import context
-from app.core.db import Base, async_connect_args
+from app.core.db import Base, create_migration_engine
 from app.core.settings import load_settings
 
 config = context.config
@@ -45,11 +43,7 @@ def _do_run_migrations(connection: Connection) -> None:
 
 
 async def _run_migrations_online() -> None:
-    connectable = create_async_engine(
-        database_url,
-        poolclass=pool.NullPool,
-        connect_args=async_connect_args(_settings),
-    )
+    connectable = create_migration_engine(_settings)
     async with connectable.connect() as connection:
         await connection.run_sync(_do_run_migrations)
     await connectable.dispose()
