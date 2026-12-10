@@ -32,7 +32,7 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
 | Implementation | Require `implementation_ready` or `implementation`. Read the contract section "Implementation, stable IDs, and checkbox protocol" only. From the latest apply JSON, keep the active task. Read the spec section that task cites. Follow that contract section for dispatch and review. |
 | Verification | Pass G3 only in implementation through real OpenSpec completion checks and the exact `progress.md` ledger format; transition to `verification`; only there may exact final-review verdicts and verification evidence pass G4 before `pr_open`. |
 | PR feedback | Preserve PR metadata/history; unresolved feedback transitions `pr_open -> implementation`, invalidating G3/G4. Run the normal task/review/retry/checkbox/evidence loop, then fresh G3, verification, fresh G4, and return to `pr_open`. |
-| Archive | After the human asks to archive and the feature PR is merged, `archive` moves the change with OpenSpec, commits, and deletes `.sdd/<change>`. Then offer a merge request for that branch. Push and `gh pr create` only if the human says yes. |
+| Archive | After the human asks to archive and the feature PR is merged, `archive` moves the change with OpenSpec, commits, and deletes `.sdd/<change>`. Then offer a merge request for that branch. Push and `gh pr create` only if the human says yes. Also offer one `decision-log-rollup` pass in the same session; run it only if the human says yes. |
 
 ## Non-negotiable rules
 
@@ -47,10 +47,12 @@ Authority is: `openspec/` > workflow state > latest applicable handoff > chat.
   and update the exact task checkbox. Never run its generated
   `openspec-apply-change` loop as a second implementation engine.
 - Implementation and review always use Superpowers
-  `subagent-driven-development`.
+  `subagent-driven-development`. The implementer leaves work uncommitted;
+  the orchestrator commits after a clean review.
 - Speed or deadlines never bypass review, retries, gates, or escalation.
-- After clean review, verify and update the exact OpenSpec checkbox, confirm
-  apply progress, and append evidence before `complete-task` clears state.
+- After clean review, flip the checkbox, create the single `OpenSpec-Task`
+  commit, confirm apply progress, and append evidence before `complete-task`
+  clears state.
 - Passed gates reject empty evidence. G3/G4 require `--evidence-file` and the
   machine-readable formats in `execution-contract.md`; prose or substring matches cannot
   satisfy them.

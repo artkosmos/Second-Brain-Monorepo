@@ -511,19 +511,6 @@ def require_g3_evidence(root: Path, change: str, evidence_file: str | None) -> N
             raise StateError(f"G3 progress ledger entry is not clean: {task_id}")
 
 
-# openspec: add-execution-modes-and-task-commits 1.3
-def load_reset_rejected_task_commit() -> Any:
-    script = Path(__file__).resolve().parent / "reset_rejected_task_commit.py"
-    if not script.is_file():
-        raise StateError("reset-rejected-task-commit script is missing")
-    spec = importlib.util.spec_from_file_location("reset_rejected_task_commit", script)
-    if spec is None or spec.loader is None:
-        raise StateError("reset-rejected-task-commit script failed to load")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 # openspec: add-execution-modes-and-task-commits 2.3
 def load_task_commit_validator() -> Any:
     script = Path(__file__).resolve().parent / "validate_task_commits.py"
@@ -544,6 +531,15 @@ def require_task_commit_trailers(root: Path, change: str) -> None:
         validator.validate_change(root, change)
     except validator.TaskCommitError as error:
         raise StateError(f"G3 task-commit validation failed: {error}") from error
+
+
+def require_task_trailer(root: Path, change: str, task_id: str) -> None:
+    """Require the task's OpenSpec-Task trailer before complete-task clears state."""
+    validator = load_task_commit_validator()
+    try:
+        validator.require_exact_task_trailer(root, change, task_id)
+    except validator.TaskCommitError as error:
+        raise StateError(f"complete-task requires task commit: {error}") from error
 
 
 def require_g4_evidence(root: Path, change: str, evidence_file: str | None) -> None:
@@ -744,6 +740,7 @@ def command_complete_task(args: argparse.Namespace, root: Path) -> None:
     require_active_task(state, args.task)
     evidence = read_review_evidence(root, args.change, args.task, args.evidence_file)
     require_clean_review(evidence)
+    require_task_trailer(root, args.change, args.task)
     state["active_task"] = None
     state["retry"]["attempts"] = 0
     state["retry"]["task"] = None
@@ -764,22 +761,6 @@ def command_retry(args: argparse.Namespace, root: Path) -> None:
         save_state(path, state)
         raise StateError("review retry limit exhausted; state blocked")
     save_state(path, state)
-
-
-def command_reset_rejected_task_commit(args: argparse.Namespace, root: Path) -> None:
-    path, state = load_state(root, args.change)
-    require_active_task(state, args.task)
-    if state["retry"]["attempts"] < 1:
-        raise StateError(
-            "reset-rejected-task-commit requires a recorded retry after failed review"
-        )
-    module = load_reset_rejected_task_commit()
-    try:
-        module.reset_rejected_task_commit(
-            root, args.change, args.task, hard=args.hard
-        )
-    except module.ResetRejectedTaskCommitError as error:
-        raise StateError(str(error)) from error
 
 
 def command_block(args: argparse.Namespace, root: Path) -> None:
@@ -1084,14 +1065,6 @@ def parser() -> argparse.ArgumentParser:
     retry.add_argument("change")
     retry.add_argument("--task", required=True)
     retry.add_argument("--evidence-file", required=True)
-    reset_rejected = commands.add_parser("reset-rejected-task-commit")
-    reset_rejected.add_argument("change")
-    reset_rejected.add_argument("--task", required=True)
-    reset_rejected.add_argument(
-        "--hard",
-        action="store_true",
-        help="discard rejected changes instead of a soft reset",
-    )
     block = commands.add_parser("block")
     block.add_argument("change")
     block.add_argument("reason")

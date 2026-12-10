@@ -105,6 +105,21 @@ def trailer_counts(bodies: list[str], change: str) -> dict[str, int]:
     return counts
 
 
+def require_exact_task_trailer(root: Path, change: str, task_id: str) -> None:
+    """Require exactly one reachable OpenSpec-Task trailer for one task."""
+    counts = trailer_counts(commit_bodies(root), change)
+    seen = counts.get(task_id, 0)
+    if seen == 1:
+        return
+    if seen == 0:
+        raise TaskCommitError(
+            f"missing OpenSpec-Task trailer for completed task {task_id}"
+        )
+    raise TaskCommitError(
+        f"duplicate OpenSpec-Task trailer for completed task {task_id}"
+    )
+
+
 def validate_change(root: Path, change: str) -> None:
     """Validate task-commit trailers for one change against reachable history."""
     result = run_openspec(["instructions", "apply", "--change", change, "--json"], root)

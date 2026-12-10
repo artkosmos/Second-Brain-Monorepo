@@ -58,18 +58,24 @@ before G3 in hard mode.
 - **WHEN** two reachable commits contain the same change ID and task ID trailer
 - **THEN** task-commit validation fails
 
-### Requirement: Failed hard-mode reviews replace task commits
-When a hard-mode task review fails, the workflow SHALL remove the rejected task
-implementation commit from the branch before reimplementation. It SHALL use
-`git reset --soft` by default to preserve changes for correction; it MAY use
-`git reset --hard` only when the agent determines the rejected changes are not
-safe to retain. A replacement implementation commit SHALL carry the task's
-single `OpenSpec-Task` trailer.
+### Requirement: Hard-mode commits after a clean task review
+A hard-mode task SHALL keep implementation changes in the working tree until
+task review reports clean Spec compliance and Task quality. The workflow SHALL
+NOT create the task's `OpenSpec-Task` commit before that clean review. After a
+failed or changes-required review, the workflow SHALL record `retry` and keep
+correcting the same working tree without resetting a task commit. After a clean
+review, the orchestrator SHALL create exactly one reachable commit with that
+task's `OpenSpec-Task` trailer before `complete-task`.
 
 #### Scenario: A hard-mode task review requires changes
 - **WHEN** a task review reports failed or changes-required findings
-- **THEN** the rejected task commit is reset, reimplemented, and replaced before
-  its next review
+- **THEN** no `OpenSpec-Task` commit for that task exists yet, and
+  reimplementation continues on the same working tree after `retry`
+
+#### Scenario: A hard-mode task review passes
+- **WHEN** a task review reports Spec compliance PASS and Task quality APPROVED
+- **THEN** exactly one reachable commit with that task's `OpenSpec-Task`
+  trailer is created before `complete-task` clears the active task
 
 ### Requirement: An epic links independent changes
 An epic SHALL be represented by related OpenSpec changes. Each linked change

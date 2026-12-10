@@ -123,7 +123,7 @@ In `openspec/config.yaml` each proposal declares a `standard` or `hard` mode, a 
 | Mode | When | What to do |
 |---|---|---|
 | `standard` | Local, low-risk changes | OpenSpec apply loop, checks from the tasks, ordinary feature-PR review. A local `.sdd/`, G1–G4, and Superpowers ceremony are not required. Contract: `.cursor/skills/openspec-superpowers-sdd/execution-contract.md` (Standard mode). |
-| `hard` | Security, migrations, public contracts, destructive or cross-cutting changes | Skill `openspec-superpowers-sdd`, `subagent-driven-development`, local evidence, `set-task` / `retry` / `complete-task` / `reset-rejected-task-commit`, gates G1–G4. Details: `docs/sdd/workflow.md` and the same `execution-contract.md` (Hard mode). |
+| `hard` | Security, migrations, public contracts, destructive or cross-cutting changes | Skill `openspec-superpowers-sdd`, `subagent-driven-development`, local evidence, `set-task` / `retry` / `complete-task`, commit after clean task review, gates G1–G4. Details: `docs/sdd/workflow.md` and the same `execution-contract.md` (Hard mode). |
 
 ### Task progress tracking
 

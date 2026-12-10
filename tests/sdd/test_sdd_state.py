@@ -314,6 +314,7 @@ class SddStateTests(unittest.TestCase):
         self.command("transition", "demo", "implementation")
         self.command("set-task", "demo", "task-1")
         review = self.review_file("task-1", "Spec compliance: PASS\nTask quality: APPROVED\n")
+        self.commit_task_trailer("demo", "task-1")
         self.command(
             "complete-task", "demo", "--task", "task-1", "--evidence-file", str(review)
         )
@@ -356,6 +357,7 @@ class SddStateTests(unittest.TestCase):
         self.initialize_to_implementation()
         self.command("set-task", "demo", "task-1")
         review = self.review_file("task-1", "Spec compliance: PASS\nTask quality: APPROVED\n")
+        self.commit_task_trailer("demo", "task-1")
         self.command(
             "complete-task", "demo", "--task", "task-1", "--evidence-file", str(review)
         )
@@ -449,6 +451,12 @@ class SddStateTests(unittest.TestCase):
             success=False,
         )
         passed = self.review_file("task-1", "Spec compliance: PASS\nTask quality: APPROVED\n")
+        missing = self.command(
+            "complete-task", "demo", "--task", "task-1", "--evidence-file", str(passed),
+            success=False,
+        )
+        self.assertIn("complete-task requires task commit", missing.stderr)
+        self.commit_task_trailer("demo", "task-1")
         self.command(
             "complete-task", "demo", "--task", "task-1", "--evidence-file", str(passed)
         )
@@ -635,6 +643,7 @@ class SddStateTests(unittest.TestCase):
         )
         self.command("unblock", "demo", "--next-action", "Resume.")
         review = self.review_file("task-1", "Spec compliance: PASS\nTask quality: APPROVED\n")
+        self.commit_task_trailer("demo", "task-1")
         self.command(
             "complete-task", "demo", "--task", "task-1", "--evidence-file", str(review)
         )
@@ -651,6 +660,7 @@ class SddStateTests(unittest.TestCase):
         review = self.review_file(
             "final-review", "Spec compliance: PASS\nTask quality: APPROVED\n"
         )
+        self.commit_task_trailer("demo", "final-review")
         self.command(
             "complete-task", "demo", "--task", "final-review", "--evidence-file", str(review)
         )
@@ -704,6 +714,7 @@ class SddStateTests(unittest.TestCase):
         review = self.review_file(
             "verification-finding", "Spec compliance: PASS\nTask quality: APPROVED\n"
         )
+        self.commit_task_trailer("demo", "verification-finding")
         self.command(
             "complete-task", "demo", "--task", "verification-finding",
             "--evidence-file", str(review),
@@ -757,6 +768,7 @@ class SddStateTests(unittest.TestCase):
         review = self.review_file(
             "verification-finding", "Spec compliance: PASS\nTask quality: APPROVED\n"
         )
+        self.commit_task_trailer("demo", "verification-finding")
         self.command(
             "complete-task", "demo", "--task", "verification-finding", "--evidence-file", str(review)
         )
@@ -958,6 +970,7 @@ class SddStateTests(unittest.TestCase):
         review = self.review_file(
             "pr-feedback", "Spec compliance: PASS\nTask quality: APPROVED\n"
         )
+        self.commit_task_trailer("demo", "pr-feedback")
         self.command(
             "complete-task", "demo", "--task", "pr-feedback",
             "--evidence-file", str(review),

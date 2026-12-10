@@ -44,20 +44,17 @@ Duplicate or missing trailers for a closed task fail validation. Feature PRs
 still carry a single body marker `OpenSpec-Change: <change-id>` (or `none`); that
 is separate from per-task commit trailers.
 
-### Failed hard-mode review: reset or replace the task commit
+### Hard-mode commit after clean review
 
-After a failed or changes-required review, record `retry` with the review file,
-then run `reset-rejected-task-commit` before reimplementation:
-
-```bash
-python3 scripts/sdd_state.py reset-rejected-task-commit <change> --task <id>
-```
-
-Soft reset is the default (`git reset --soft` to the task base) so the next
-implementer can correct the same diff. Pass `--hard` only when retaining the
-rejected changes is unsafe or misleading. The replacement implementation commit
-—not the rejected one—carries that task's single `OpenSpec-Task` trailer;
-preserve review and reset evidence under `.sdd/<change>/superpowers/tasks/`.
+Hard mode keeps task changes uncommitted until task review reports
+`Spec compliance: PASS` and `Task quality: APPROVED`. The review package comes
+from the working-tree diff, not from a commit range. On failed or
+changes-required review, record `retry` and correct the same working tree; do
+not create or reset an `OpenSpec-Task` commit for that attempt. After a clean
+review, flip the OpenSpec checkbox, create exactly one commit with the task
+trailer (code plus checkbox), then run `complete-task`. Standard mode still
+records one trailer commit after the task's own verification and receives
+ordinary review only on the feature PR.
 
 ### Continuous hard-mode execution
 
@@ -176,7 +173,7 @@ destructive action, unresolved blocker, or retry exhaustion.
 After G4, stop. Ask whether to open the feature PR. Push, `gh pr create`,
 `transition pr_open`, and `set-pr` run only after an explicit yes in this chat.
 The same stop applies before any feature or archive pull request, in standard
-mode and on every later stage.
+mode and on every later stage. Title and body are English.
 
 Nothing archives the change automatically. When the human asks to archive and
 that feature PR is merged, run `python3 scripts/sdd_state.py archive <change>`.
@@ -242,6 +239,14 @@ archive, in `openspec/changes/archive/`. Read that change's `specs/`,
 `design.md`, and `decision-log.md`. Use `tasks.md` when the task ID matters.
 `openspec/specs/` is the synced current behavior, not the decision record.
 A change with `OpenSpec-Change: none` gets no marker.
+
+Planning records material decisions in
+`openspec/changes/<change>/decision-log.md`. After a successful `archive`, or
+when the human asks to collect decision logs, run
+`.cursor/skills/decision-log-rollup/SKILL.md` once over every
+`openspec/changes/**/decision-log.md`. The skill writes durable behavior that
+is still missing straight into `openspec/specs/`. It does not open another
+OpenSpec change.
 
 ## Local state and tracking
 

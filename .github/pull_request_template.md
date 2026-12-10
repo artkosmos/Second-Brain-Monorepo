@@ -31,11 +31,10 @@ reachable commit whose message body contains:
 OpenSpec-Task: <change-id>#X.Y
 ```
 
-Do not stack corrective commits for the same task ID. After a failed hard-mode
-task review, reset/replace the rejected task commit
-(`python3 scripts/sdd_state.py reset-rejected-task-commit <change> --task X.Y`;
-use `--hard` only when keeping the diff is unsafe) before the replacement commit
-carries the trailer. Do not put `openspec:` markers in Markdown (`.md`) files.
+Do not stack corrective commits for the same task ID. In hard mode, create that
+trailer commit only after a clean task review; failed reviews keep working-tree
+fixes without an `OpenSpec-Task` commit. Do not put `openspec:` markers in
+Markdown (`.md`) files.
 
 CI runs `python3 scripts/validate_task_commits.py validate-active` on pull
 requests. Hard-mode G3 runs the same checks for the change before the gate passes.

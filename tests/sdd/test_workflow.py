@@ -323,12 +323,8 @@ class WorkflowTests(unittest.TestCase):
         failed_review = self.write_task_artifacts(
             first_task, "Review outcome: FAILED\n"
         )
-        self.commit_task_trailer(CHANGE, first_task)
         self.state_command(
             "retry", CHANGE, "--task", first_task, "--evidence-file", str(failed_review)
-        )
-        self.state_command(
-            "reset-rejected-task-commit", CHANGE, "--task", first_task
         )
         log = subprocess.check_output(
             ["git", "log", "--format=%B", "HEAD"],
@@ -336,11 +332,26 @@ class WorkflowTests(unittest.TestCase):
             text=True,
         )
         self.assertNotIn(f"OpenSpec-Task: {CHANGE}#{first_task}", log)
+        missing = self.state_command(
+            "complete-task",
+            CHANGE,
+            "--task",
+            first_task,
+            "--evidence-file",
+            str(
+                self.write_task_artifacts(
+                    first_task, "Spec compliance: PASS\nTask quality: APPROVED\n"
+                )
+            ),
+            success=False,
+        )
+        self.assertIn("complete-task requires task commit", missing.stderr)
         passed_review = self.write_task_artifacts(
             first_task, "Spec compliance: PASS\nTask quality: APPROVED\n"
         )
         self.replace_checkbox_from_latest_instructions("1")
         self.assertEqual(self.task_counts(), (1, 2))
+        self.commit_task_trailer(CHANGE, first_task)
         self.state_command(
             "complete-task",
             CHANGE,
@@ -349,7 +360,6 @@ class WorkflowTests(unittest.TestCase):
             "--evidence-file",
             str(passed_review),
         )
-        self.commit_task_trailer(CHANGE, first_task)
 
         second_task = "1.2"
         self.state_command("set-task", CHANGE, second_task)
@@ -359,6 +369,7 @@ class WorkflowTests(unittest.TestCase):
         )
         self.replace_checkbox_from_latest_instructions("2")
         self.assertEqual(self.task_counts(), (2, 2))
+        self.commit_task_trailer(CHANGE, second_task)
         self.state_command(
             "complete-task",
             CHANGE,
@@ -367,7 +378,6 @@ class WorkflowTests(unittest.TestCase):
             "--evidence-file",
             str(passed_review),
         )
-        self.commit_task_trailer(CHANGE, second_task)
         progress = self.write_progress([first_task, second_task])
         pr_gate = self.execute(
             [sys.executable, str(VALIDATE_SCRIPT), "validate-active"],
@@ -391,6 +401,7 @@ class WorkflowTests(unittest.TestCase):
         clean_preparation = self.write_review(
             CHANGE, preparation_task, "Spec compliance: PASS\nTask quality: APPROVED\n"
         )
+        self.commit_task_trailer(CHANGE, preparation_task)
         self.state_command(
             "complete-task",
             CHANGE,
@@ -478,6 +489,7 @@ class WorkflowTests(unittest.TestCase):
             "Spec compliance: PASS\nTask quality: APPROVED\n",
             "resolution.md",
         )
+        self.commit_task_trailer(CHANGE, retry_task)
         self.state_command(
             "complete-task",
             CHANGE,
