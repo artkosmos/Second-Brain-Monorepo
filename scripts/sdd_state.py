@@ -22,9 +22,10 @@ from typing import Any
 
 STAGES = (
     "discovery", "planning", "implementation_ready", "implementation",
-    "verification", "pr_open", "awaiting_archive", "archived",
+    "verification", "pr_open", "archived",
 )
 GATES = ("g1", "g2", "g3", "g4")
+PATTERNS_FILE = "docs/sdd/project-patterns.md"
 ROLES = (
     "analyst_spec_author", "sdd_orchestrator", "implementer",
     "task_reviewer", "final_reviewer", "human_owner",
@@ -146,10 +147,6 @@ def state_file(root: Path, change: str) -> Path:
     return change_path(root, change) / "workflow-state.yaml"
 
 
-def cleanup_tombstone(root: Path, change: str) -> Path:
-    return root / ".sdd" / f"{change}.cleanup-tombstone"
-
-
 def default_state(change: str, retries: int) -> dict[str, Any]:
     timestamp = now()
     return {
@@ -161,19 +158,14 @@ def default_state(change: str, retries: int) -> dict[str, Any]:
         "gates": {
             gate: {
                 "status": "pending", "evidence": "", "evidence_file": None,
-                "updated_at": timestamp,
+                "head_sha": None, "updated_at": timestamp,
             }
             for gate in GATES
         },
         "active_task": None,
         "retry": {"attempts": 0, "max_review_retries": retries, "task": None},
         "blockers": [],
-        "pull_request": {
-            "url": None, "head_sha": None, "merged_sha": None, "checks_green": False,
-        },
-        "archive": {
-            "pr_url": None, "head_sha": None, "merged_sha": None, "status": "pending",
-        },
+        "pull_request": {"url": None, "head_sha": None},
         "next_action": "Complete discovery and planning artifacts.",
         "created_at": timestamp,
         "updated_at": timestamp,
@@ -188,24 +180,39 @@ def load_state(root: Path, change: str) -> tuple[Path, dict[str, Any]]:
         state = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
         raise StateError("invalid state JSON") from error
-    retry = state.get("retry") if isinstance(state, dict) else None
-    if isinstance(retry, dict) and set(retry) == {"attempts", "max_review_retries"}:
-        retry["task"] = state.get("active_task")
-    gates = state.get("gates") if isinstance(state, dict) else None
-    if isinstance(gates, dict):
-        for gate in gates.values():
-            if isinstance(gate, dict) and "evidence_file" not in gate:
-                gate["evidence_file"] = None
+    if isinstance(state, dict):
+        migrate_state(state)
     validate_state(state)
     if state["version"] != 1 or state["change_id"] != change:
         raise StateError("unsupported or mismatched state")
     return path, state
 
 
+# openspec: sdd-flow-simplify 1.1
+def migrate_state(state: dict[str, Any]) -> None:
+    """Upgrade state written by older utility versions in place."""
+    retry = state.get("retry")
+    if isinstance(retry, dict) and set(retry) == {"attempts", "max_review_retries"}:
+        retry["task"] = state.get("active_task")
+    gates = state.get("gates")
+    if isinstance(gates, dict):
+        for gate in gates.values():
+            if isinstance(gate, dict):
+                gate.setdefault("evidence_file", None)
+                gate.setdefault("head_sha", None)
+    if state.get("stage") == "awaiting_archive":
+        state["stage"] = "pr_open"
+    state.pop("archive", None)
+    pull_request = state.get("pull_request")
+    if isinstance(pull_request, dict):
+        pull_request.pop("merged_sha", None)
+        pull_request.pop("checks_green", None)
+
+
 def validate_state(state: Any) -> None:
     required = {
         "version", "change_id", "stage", "status", "current_role", "gates",
-        "active_task", "retry", "blockers", "pull_request", "archive",
+        "active_task", "retry", "blockers", "pull_request",
         "next_action", "created_at", "updated_at",
     }
     if not isinstance(state, dict) or set(state) != required:
@@ -234,7 +241,7 @@ def validate_state(state: Any) -> None:
         raise StateError("invalid state gates")
     for gate in gates.values():
         if not isinstance(gate, dict) or set(gate) != {
-            "status", "evidence", "evidence_file", "updated_at",
+            "status", "evidence", "evidence_file", "head_sha", "updated_at",
         }:
             raise StateError("invalid state gate")
         if not isinstance(gate["status"], str) or gate["status"] not in (
@@ -243,9 +250,9 @@ def validate_state(state: Any) -> None:
             raise StateError("invalid state gate status")
         if (
             not isinstance(gate["evidence"], str)
-            or (
-                gate["evidence_file"] is not None
-                and not isinstance(gate["evidence_file"], str)
+            or not all(
+                gate[key] is None or isinstance(gate[key], str)
+                for key in ("evidence_file", "head_sha")
             )
             or not isinstance(gate["updated_at"], str)
         ):
@@ -264,39 +271,13 @@ def validate_state(state: Any) -> None:
         isinstance(blocker, str) for blocker in state["blockers"]
     ):
         raise StateError("invalid state blockers")
-    validate_reference(
-        state["pull_request"],
-        {"url", "head_sha", "merged_sha", "checks_green"},
-        "pull request",
-        boolean="checks_green",
-    )
-    validate_reference(
-        state["archive"],
-        {"pr_url", "head_sha", "merged_sha", "status"},
-        "archive",
-        enum=("status", {"pending", "failed", "open", "merged"}),
-    )
-
-
-def validate_reference(
-    value: Any,
-    fields: set[str],
-    name: str,
-    *,
-    boolean: str | None = None,
-    enum: tuple[str, set[str]] | None = None,
-) -> None:
-    if not isinstance(value, dict) or set(value) != fields:
-        raise StateError(f"invalid state {name}")
-    for field, item in value.items():
-        if field == boolean:
-            if type(item) is not bool:
-                raise StateError(f"invalid state {name}")
-        elif enum and field == enum[0]:
-            if not isinstance(item, str) or item not in enum[1]:
-                raise StateError(f"invalid state {name}")
-        elif item is not None and not isinstance(item, str):
-            raise StateError(f"invalid state {name}")
+    pull_request = state["pull_request"]
+    if (
+        not isinstance(pull_request, dict)
+        or set(pull_request) != {"url", "head_sha"}
+        or not all(item is None or isinstance(item, str) for item in pull_request.values())
+    ):
+        raise StateError("invalid state pull request")
 
 
 def save_state(path: Path, state: dict[str, Any]) -> None:
@@ -313,6 +294,7 @@ def invalidate_gates(
             "status": "pending",
             "evidence": reason,
             "evidence_file": None,
+            "head_sha": None,
             "updated_at": timestamp,
         }
 
@@ -552,6 +534,7 @@ def require_g4_evidence(root: Path, change: str, evidence_file: str | None) -> N
         "Critical blockers": "0",
         "Important blockers": "0",
         "Verification": "PASS",
+        "Scenario coverage": "COMPLETE",
     }
     if any(headers.get(key) != value for key, value in required.items()):
         raise StateError("G4 final-review evidence has blocking verdicts")
@@ -564,9 +547,8 @@ def allowed_transition(state: dict[str, Any], target: str) -> None:
     pairs = {
         ("discovery", "planning"), ("planning", "implementation_ready"),
         ("implementation_ready", "implementation"), ("implementation", "verification"),
-        ("verification", "implementation"), ("verification", "pr_open"),
-        ("pr_open", "implementation"),
-        ("pr_open", "awaiting_archive"),
+        ("verification", "implementation"), ("archived", "pr_open"),
+        ("pr_open", "implementation"), ("archived", "implementation"),
     }
     if (current, target) not in pairs:
         raise StateError(f"illegal transition: {current} -> {target}")
@@ -580,23 +562,11 @@ def allowed_transition(state: dict[str, Any], target: str) -> None:
     elif (current, target) == ("implementation", "verification"):
         if gates["g3"]["status"] != "passed" or state["active_task"] is not None:
             raise StateError("G3 must pass and active_task must be empty")
-    elif (current, target) == ("verification", "pr_open"):
+    elif (current, target) == ("archived", "pr_open"):
         if gates["g4"]["status"] != "passed":
             raise StateError("G4 must pass before pr_open")
-        if state["active_task"] is not None:
-            raise StateError("active_task must be empty before pr_open")
         if state["status"] == "blocked":
             raise StateError("state is blocked before pr_open")
-    elif (current, target) == ("pr_open", "awaiting_archive"):
-        pr = state["pull_request"]
-        if state["active_task"] is not None:
-            raise StateError("active_task must be empty before awaiting_archive")
-        if state["status"] == "blocked":
-            raise StateError("state is blocked before awaiting_archive")
-        if gates["g4"]["status"] != "passed":
-            raise StateError("fresh G4 must pass before awaiting_archive")
-        if not pr["url"]:
-            raise StateError("feature pull request URL is required")
 
 
 def command_init(args: argparse.Namespace, root: Path) -> None:
@@ -617,8 +587,22 @@ def command_transition(args: argparse.Namespace, root: Path) -> None:
     path, state = load_state(root, args.change)
     previous_stage = state["stage"]
     allowed_transition(state, args.target_stage)
+    # openspec: sdd-flow-simplify 4.2
+    change_active = (root / "openspec" / "changes" / args.change).is_dir()
+    if args.target_stage == "pr_open" and change_active:
+        raise StateError("change must be archived before pr_open")
     if (
-        previous_stage in ("verification", "pr_open")
+        previous_stage in ("pr_open", "archived")
+        and args.target_stage == "implementation"
+        and not change_active
+    ):
+        raise StateError(
+            "archived change must be restored with "
+            f"`python3 scripts/openspec_archive.py unarchive {args.change}` "
+            "before implementation"
+        )
+    if (
+        previous_stage in ("verification", "pr_open", "archived")
         and args.target_stage == "implementation"
     ):
         invalidate_gates(
@@ -652,14 +636,17 @@ def command_set_gate(args: argparse.Namespace, root: Path) -> None:
             raise StateError("cannot pass G3 with an active task or blocked state")
         require_g3_evidence(root, args.change, args.evidence_file)
         require_task_commit_trailers(root, args.change)
+    head_sha = None
     if args.status == "passed" and args.gate == "g4":
         if state["status"] == "blocked" or state["active_task"] is not None:
             raise StateError("cannot pass G4 with an active task or blocked state")
         require_g4_evidence(root, args.change, args.evidence_file)
+        head_sha = git_command(root, "rev-parse", "HEAD")
     state["gates"][args.gate] = {
         "status": args.status,
         "evidence": args.evidence,
         "evidence_file": args.evidence_file,
+        "head_sha": head_sha,
         "updated_at": now(),
     }
     save_state(path, state)
@@ -779,19 +766,7 @@ def command_unblock(args: argparse.Namespace, root: Path) -> None:
 
 def command_set_pr(args: argparse.Namespace, root: Path) -> None:
     path, state = load_state(root, args.change)
-    state["pull_request"] = {
-        "url": args.url, "head_sha": args.head_sha, "merged_sha": args.merged_sha,
-        "checks_green": args.checks_green,
-    }
-    save_state(path, state)
-
-
-def command_set_archive(args: argparse.Namespace, root: Path) -> None:
-    path, state = load_state(root, args.change)
-    state["archive"] = {
-        "pr_url": args.pr_url, "head_sha": args.head_sha, "merged_sha": args.merged_sha,
-        "status": args.status,
-    }
+    state["pull_request"] = {"url": args.url, "head_sha": args.head_sha}
     save_state(path, state)
 
 
@@ -875,41 +850,37 @@ def git_command(root: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-def archive_branch_name(change: str, feature_sha: str) -> str:
-    return f"openspec/archive-{change}-{feature_sha[:12]}"
-
-
-def git_ref_exists(root: Path, ref: str) -> bool:
-    try:
-        result = subprocess.run(
-            ["git", "rev-parse", "--verify", "--quiet", ref],
-            cwd=root,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-    except OSError as error:
-        raise StateError("git executable unavailable") from error
-    return result.returncode == 0
-
-
-def archive_base_branch(root: Path, branch: str) -> str:
-    parent = git_command(root, "rev-parse", "HEAD^")
-    listed = git_command(
-        root,
-        "for-each-ref",
-        "--points-at",
-        parent,
-        "--format=%(refname:short)",
-        "refs/heads",
+def changed_paths(root: Path, base_sha: str) -> list[str]:
+    outputs = (
+        git_command(root, "diff", "--name-only", base_sha),
+        git_command(root, "ls-files", "--others", "--exclude-standard"),
     )
-    bases = [name for name in listed.splitlines() if name and name != branch]
-    if len(bases) != 1:
-        raise StateError("archive base branch is ambiguous")
-    return bases[0]
+    return [line for output in outputs for line in output.splitlines() if line]
 
 
-def commit_archive(root: Path, change: str, feature_sha: str) -> None:
+# openspec: sdd-flow-simplify 1.1 4.2
+def require_archive_ready(root: Path, change: str) -> tuple[Path, dict[str, Any]]:
+    path, state = load_state(root, change)
+    if state["status"] == "blocked" or state["active_task"] is not None:
+        raise StateError("archive requires an idle active change")
+    if state["stage"] != "verification":
+        raise StateError("archive requires the verification stage")
+    g4 = state["gates"]["g4"]
+    if g4["status"] != "passed" or not g4["head_sha"]:
+        raise StateError("fresh G4 with a recorded commit must pass before archive")
+    outside = [
+        item for item in changed_paths(root, g4["head_sha"])
+        if not item.startswith("openspec/") and item != PATTERNS_FILE
+    ]
+    if outside:
+        raise StateError(
+            f"files outside openspec/ and {PATTERNS_FILE} changed since G4: "
+            + ", ".join(sorted(set(outside)))
+        )
+    return path, state
+
+
+def commit_archive(root: Path, change: str) -> str:
     script = Path(__file__).resolve().parent / "openspec_archive.py"
     try:
         archived = subprocess.run(
@@ -925,111 +896,32 @@ def commit_archive(root: Path, change: str, feature_sha: str) -> None:
         detail = archived.stderr.strip() or archived.stdout.strip()
         suffix = f": {detail}" if detail else ""
         raise StateError(f"archive command failed{suffix}")
-    git_command(root, "add", "openspec")
-    quiet = subprocess.run(
-        ["git", "diff", "--cached", "--quiet"],
-        cwd=root,
-        check=False,
-    )
-    if quiet.returncode == 0:
-        raise StateError("archive command produced no staged OpenSpec changes")
-    git_command(
-        root,
-        "commit",
-        "-m",
-        f"chore(openspec): archive {change} ({feature_sha[:12]})",
-        "-m",
-        f"OpenSpec-Change: {change}",
-        "-m",
-        f"Feature-Merge-SHA: {feature_sha}",
-    )
-
-
-def prepare_archive(root: Path, change: str, feature_sha: str) -> dict[str, str]:
-    """Commit the archive locally. Do not push or open a pull request."""
-    git_command(root, "rev-parse", "--verify", "HEAD")
-    branch = archive_branch_name(change, feature_sha)
-    active = root / "openspec" / "changes" / change
-    if git_ref_exists(root, f"refs/heads/{branch}"):
-        git_command(root, "switch", branch)
-        message = git_command(root, "log", "-1", "--format=%B")
-        if active.exists() or f"chore(openspec): archive {change}" not in message:
-            if not active.exists():
-                raise StateError("archive command produced no staged OpenSpec changes")
-            commit_archive(root, change, feature_sha)
-        base = archive_base_branch(root, branch)
-    else:
-        current = git_command(root, "rev-parse", "--abbrev-ref", "HEAD")
-        if current in ("HEAD", branch) or not current:
-            raise StateError("archive requires a named feature branch")
-        git_command(root, "switch", "-c", branch)
-        if not active.exists():
-            raise StateError("archive command produced no staged OpenSpec changes")
-        commit_archive(root, change, feature_sha)
-        base = current
-    commit = git_command(root, "rev-parse", "HEAD")
-    message = git_command(root, "log", "-1", "--format=%B")
-    if f"chore(openspec): archive {change}" not in message:
-        raise StateError("archive command produced no staged OpenSpec changes")
-    return {"base": base, "branch": branch, "commit": commit}
-
-
-def release_tombstone(directory: Path, tombstone: Path) -> bool:
-    """Finish a leftover cleanup, or report that no active state remains."""
-    if tombstone.exists():
-        if directory.exists():
-            raise StateError("cleanup tombstone conflicts with active state")
-        remove_tombstone(tombstone)
-        return True
-    return not directory.exists()
-
-
-def require_archive_ready(root: Path, change: str) -> tuple[Path, dict[str, Any], str]:
-    path, state = load_state(root, change)
-    if state["status"] == "blocked" or state["active_task"] is not None:
-        raise StateError("archive requires an idle active change")
-    if state["stage"] not in ("pr_open", "awaiting_archive", "archived"):
-        raise StateError("archive requires the feature pull request stage")
-    if state["gates"]["g4"]["status"] != "passed":
-        raise StateError("fresh G4 must pass before archive")
-    feature_url = state["pull_request"]["url"]
-    if not feature_url:
-        raise StateError("feature pull request URL is required")
-    return path, state, github_pull_request(feature_url)
-
-
-def finish_archived(
-    path: Path, state: dict[str, Any], directory: Path, tombstone: Path,
-) -> None:
-    save_state(path, state)
-    try:
-        os.replace(directory, tombstone)
-    except OSError as error:
-        raise StateError("cleanup preparation failed") from error
-    remove_tombstone(tombstone)
+    return git_command(root, "rev-parse", "HEAD")
 
 
 def command_archive(args: argparse.Namespace, root: Path) -> None:
-    directory = change_path(root, args.change)
-    tombstone = cleanup_tombstone(root, args.change)
-    if release_tombstone(directory, tombstone):
-        return
-    path, state, feature_sha = require_archive_ready(root, args.change)
-    request = prepare_archive(root, args.change, feature_sha)
-    finish_archived(path, state, directory, tombstone)
-    print(
-        f"archived {args.change} commit {request['commit']} "
-        f"on {request['branch']} from {request['base']}"
+    path, state = require_archive_ready(root, args.change)
+    commit = commit_archive(root, args.change)
+    state["stage"] = "archived"
+    state["next_action"] = (
+        "Ask the human to push and open the feature PR, then transition to pr_open."
     )
+    save_state(path, state)
+    print(f"archived {args.change} in commit {commit}")
 
 
+# openspec: sdd-flow-simplify 1.1
 def command_cleanup(args: argparse.Namespace, root: Path) -> None:
-    command_archive(args, root)
-
-
-def remove_tombstone(tombstone: Path) -> None:
+    directory = change_path(root, args.change)
+    if not directory.exists():
+        return
+    if state_file(root, args.change).is_file():
+        _, state = load_state(root, args.change)
+        if state["stage"] not in ("archived", "pr_open"):
+            raise StateError("cleanup requires the archived or pr_open stage")
+        github_pull_request(state["pull_request"]["url"] or "")
     try:
-        shutil.rmtree(tombstone)
+        shutil.rmtree(directory)
     except OSError as error:
         raise StateError("cleanup deletion failed") from error
 
@@ -1075,14 +967,6 @@ def parser() -> argparse.ArgumentParser:
     pr.add_argument("change")
     pr.add_argument("--url", required=True)
     pr.add_argument("--head-sha", required=True)
-    pr.add_argument("--merged-sha")
-    pr.add_argument("--checks-green", action="store_true")
-    archive = commands.add_parser("set-archive")
-    archive.add_argument("change")
-    archive.add_argument("--pr-url")
-    archive.add_argument("--head-sha")
-    archive.add_argument("--merged-sha")
-    archive.add_argument("--status", choices=("pending", "failed", "open", "merged"), default="pending")
     handoff = commands.add_parser("prepare-handoff")
     handoff.add_argument("change")
     handoff.add_argument(

@@ -1,50 +1,46 @@
 ---
 name: decision-log-rollup
-description: Use after a successful OpenSpec archive, or when the user asks to collect decision logs, to write missing durable behavior from those logs into openspec/specs/.
+description: Use as the first part of every OpenSpec archive, or when the user asks to collect decision logs, to move recurring decisions into docs/sdd/project-patterns.md after human approval.
 disable-model-invocation: true
 ---
 
 # Decision log rollup
 
-Read decision logs and write missing current behavior into the base specs at
-`openspec/specs/`. Do not open another OpenSpec change. Never invent
-requirements that the logs do not state as current behavior.
+Find decisions that recur across changes and propose them as project patterns
+in `docs/sdd/project-patterns.md`. Behavior never goes here: behavior belongs
+in delta specs, and archive syncs it into `openspec/specs/`.
 
 ## When to run
 
-- The human asks to collect decision logs, roll up decisions, or sync decisions
-  into the base / main specs.
-- Immediately after a successful `python3 scripts/sdd_state.py archive <change>`
-  in the same session, and only when the human says yes to this pass (same
-  pattern as offering a merge request).
+- As part of every archive: after a clean final review, before the archive
+  command. The archive commit carries the patterns file, so do not commit it
+  here.
+- The human asks to collect decision logs or update project patterns.
 
-Do not run on a timer, inside an implementation task, or mid-planning.
+Never run on a timer, inside an implementation task, or mid-planning.
 
 ## Steps
 
-1. Locate every `decision-log.md` under `openspec/changes/` (active changes and
-   `openspec/changes/archive/`). List the paths you will read.
-2. Read those logs. Extract only decisions that describe **current** product or
-   system behavior that should live in a main spec.
-3. Skip:
-   - rationale, rejected alternatives, and process notes
-   - execution mode (`standard` / `hard`) and local workflow ceremony
-   - one-off change IDs, branch names, and transient sizes or measurements
-   - anything already present in `openspec/specs/`
-4. Compare candidates against the matching capability files under
-   `openspec/specs/`. Prefer the capability path already used by related deltas.
-5. If nothing is missing, say so and stop. Do not create a change. Do not edit
-   specs.
-6. If something durable is missing, edit `openspec/specs/` directly. Add or
-   extend the matching capability spec with normative SHALL requirements and
-   scenarios for that behavior. Create the capability file only when none
-   exists. Do not create `openspec/changes/<new-change>/`. Do not paste the
-   decision log into the spec.
-7. Show the human the spec files changed and the decision-log paths each
-   requirement came from.
+1. List every `decision-log.md` under `openspec/changes/` and
+   `openspec/changes/archive/`.
+2. Read them. Collect decisions that apply beyond one change: conventions,
+   tool choices, constraints, and trade-offs that two or more changes repeat,
+   or that one change states as a project-wide rule.
+3. Skip one-off choices, rationale for rejected options, change IDs, sizes,
+   and anything already in `docs/sdd/project-patterns.md`.
+4. If a decision describes product or system behavior missing from
+   `openspec/specs/`, do not write it anywhere. Report it as a spec gap for a
+   new OpenSpec change.
+5. No candidates: say so in one line and continue with the archive.
+6. Otherwise show the human each candidate pattern with the decision-log
+   paths it came from. Wait for approval.
+7. Write only approved patterns into `docs/sdd/project-patterns.md`, one short
+   rule each, with its source paths.
 
-## Non-negotiable rules
+## Rules
 
-- The output is the base spec, not a new task or change.
-- One pass per request or post-archive offer. Do not loop silently.
-- Keep the decision log as the record of why. The spec states the behavior.
+- One pass per request. Never loop silently.
+- Never edit `openspec/specs/` or create an OpenSpec change.
+- Never commit; the archive command commits the patterns file. Outside an
+  archive, ask the human where to commit.
+- The decision log stays the record of why. The pattern states the rule.

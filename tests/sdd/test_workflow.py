@@ -116,7 +116,9 @@ class WorkflowTests(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.repo = Path(self.temp_dir.name)
         self.execute(["git", "init", "-q"])
-        (self.repo / ".gitignore").write_text(".sdd/\n", encoding="utf-8")
+        (self.repo / ".gitignore").write_text(
+            ".sdd/\nbin/\n.gh-pr-views.json\n", encoding="utf-8"
+        )
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
@@ -286,6 +288,7 @@ class WorkflowTests(unittest.TestCase):
             check=True,
             env=identity,
         )
+        self.execute(["git", "branch", "base"])
 
     def prepare_implementation(self, change: str) -> None:
         self.state_command("init", change)
@@ -309,6 +312,7 @@ class WorkflowTests(unittest.TestCase):
         self.state_command("transition", change, "implementation_ready")
         self.state_command("transition", change, "implementation")
 
+    # openspec: sdd-flow-simplify 1.3
     def test_real_openspec_and_file_only_sdd_lifecycle(self) -> None:
         self.initialize_change()
         self.ensure_repository_base()
@@ -453,7 +457,7 @@ class WorkflowTests(unittest.TestCase):
             "set-task", CHANGE, "another-task", success=False
         )
         self.assertIn("cannot set task while state is blocked", task_switch.stderr)
-        summary = self.repo / "handoff-summary.md"
+        summary = self.repo / ".sdd" / CHANGE / "handoff-summary.md"
         summary.write_text(
             (
                 "## Done\nRetry limit reached; escalation required.\n\n"
@@ -509,7 +513,8 @@ class WorkflowTests(unittest.TestCase):
             "Critical blockers: 0\n"
             "Important blockers: 0\n"
             "Verification: PASS\n"
-            "Verification evidence: strict validation and workflow-test lifecycle passed\n",
+            "Verification evidence: strict validation and workflow-test lifecycle passed\n"
+            "Scenario coverage: COMPLETE\n",
             encoding="utf-8",
         )
         self.state_command(
@@ -523,12 +528,25 @@ class WorkflowTests(unittest.TestCase):
             str(final_review),
         )
         self.state_command("block", CHANGE, "manual verification hold")
-        blocked_only = self.state_command(
-            "transition", CHANGE, "pr_open", success=False
-        )
-        self.assertIn("state is blocked before pr_open", blocked_only.stderr)
+        blocked_only = self.state_command("archive", CHANGE, success=False)
+        self.assertIn("archive requires an idle active change", blocked_only.stderr)
         self.state_command(
-            "unblock", CHANGE, "--next-action", "Proceed to PR after final review."
+            "unblock", CHANGE, "--next-action", "Archive after final review."
+        )
+        early_pr = self.state_command("transition", CHANGE, "pr_open", success=False)
+        self.assertIn("illegal transition: verification -> pr_open", early_pr.stderr)
+        pr_body = f"## Summary\n\nWorkflow test.\n\nOpenSpec-Change: {CHANGE}\n"
+        unarchived_check = self.execute(
+            [sys.executable, str(ARCHIVE_SCRIPT), "check-pr", "--body", pr_body],
+            success=False,
+        )
+        self.assertIn("still active", unarchived_check.stderr)
+        # openspec: sdd-flow-simplify 4.2
+        archived = self.state_command("archive", CHANGE)
+        self.assertIn(f"archived {CHANGE}", archived.stdout)
+        self.assertEqual(self.state(CHANGE)["stage"], "archived")
+        self.execute(
+            [sys.executable, str(ARCHIVE_SCRIPT), "check-pr", "--body", pr_body]
         )
         self.state_command("transition", CHANGE, "pr_open")
         self.state_command(
@@ -538,50 +556,46 @@ class WorkflowTests(unittest.TestCase):
             "https://example.test/pr/101",
             "--head-sha",
             FEATURE_SHA,
-            "--merged-sha",
-            FEATURE_SHA,
-            "--checks-green",
         )
-        self.state_command("transition", CHANGE, "awaiting_archive")
-        identity = os.environ.copy()
-        identity.update({
-            "GIT_AUTHOR_NAME": "SDD Test",
-            "GIT_AUTHOR_EMAIL": "sdd@example.test",
-            "GIT_COMMITTER_NAME": "SDD Test",
-            "GIT_COMMITTER_EMAIL": "sdd@example.test",
-        })
-        self.execute(["git", "add", "-A"])
-        pending = subprocess.run(
-            ["git", "diff", "--cached", "--quiet"],
-            cwd=self.repo,
-            check=False,
+        self.assertIn(
+            f"OpenSpec-Change: {CHANGE}",
+            self.execute(["git", "log", "-1", "--format=%B"]).stdout,
         )
-        if pending.returncode != 0:
-            subprocess.run(
-                ["git", "commit", "-qm", "chore: sync workflow test state"],
-                cwd=self.repo,
-                check=True,
-                env=identity,
-            )
-        bare = self.repo / "origin.git"
-        self.execute(["git", "init", "-q", "--bare", str(bare)])
-        self.execute(["git", "remote", "add", "origin", str(bare)])
-        self.execute(["git", "push", "-q", "-u", "origin", "HEAD"])
+        self.assertTrue(
+            (self.repo / "openspec" / "specs" / "workflow-test" / "spec.md").is_file()
+        )
+        archive_dirs = list(
+            (self.repo / "openspec" / "changes" / "archive").glob(f"*-{CHANGE}")
+        )
+        self.assertEqual(len(archive_dirs), 1)
+        self.execute(["openspec", "validate", "--all", "--strict"])
+        self.execute(
+            [sys.executable, str(VALIDATE_SCRIPT), "validate-active", "--base", "base"]
+        )
+
         fake_bin = self.repo / "bin"
         fake_bin.mkdir()
         (fake_bin / "gh").write_text(
             "#!/usr/bin/env python3\n"
             "import json, sys\n"
             "from pathlib import Path\n"
-            "if sys.argv[1:3] == ['pr', 'create']:\n"
-            " print('https://example.test/pr/102')\n"
-            " raise SystemExit\n"
             "views = json.loads(Path('.gh-pr-views.json').read_text(encoding='utf-8'))\n"
             "print(json.dumps(views[sys.argv[3]]))\n",
             encoding="utf-8",
         )
         (fake_bin / "gh").chmod(0o755)
-        (self.repo / ".gh-pr-views.json").write_text(
+        views = self.repo / ".gh-pr-views.json"
+        views.write_text(
+            json.dumps({
+                "https://example.test/pr/101": {
+                    "state": "OPEN", "mergedAt": None, "mergeCommit": None,
+                },
+            }),
+            encoding="utf-8",
+        )
+        self.state_command("cleanup", CHANGE, success=False)
+        self.assertTrue((self.repo / ".sdd" / CHANGE).exists())
+        views.write_text(
             json.dumps({
                 "https://example.test/pr/101": {
                     "state": "MERGED",
@@ -591,22 +605,9 @@ class WorkflowTests(unittest.TestCase):
             }),
             encoding="utf-8",
         )
-        prepared = self.state_command("archive", CHANGE)
-        self.assertIn(f"archived {CHANGE}", prepared.stdout)
-        self.assertNotIn("pull request", prepared.stdout.lower())
+        self.state_command("cleanup", CHANGE)
         self.assertFalse((self.repo / ".sdd" / CHANGE).exists())
-        self.assertTrue(
-            (self.repo / "openspec" / "specs" / "workflow-test" / "spec.md").is_file()
-        )
-        archive_dirs = list(
-            (self.repo / "openspec" / "changes" / "archive").glob(f"*-{CHANGE}")
-        )
-        self.assertEqual(len(archive_dirs), 1)
-        self.execute(["openspec", "validate", "--all", "--strict"])
-        second_cleanup = self.state_command("archive", CHANGE)
-        self.assertEqual(second_cleanup.returncode, 0)
-        self.assertFalse((self.repo / ".sdd" / CHANGE).exists())
-        self.assertFalse((self.repo / ".sdd" / f"{CHANGE}.cleanup-tombstone").exists())
+        self.state_command("cleanup", CHANGE)
 
 
 if __name__ == "__main__":

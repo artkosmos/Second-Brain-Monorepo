@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -14,6 +15,8 @@ from typing import Any
 # openspec: add-execution-modes-and-task-commits 2.3
 TRAILER = re.compile(r"^OpenSpec-Task:\s*([^# \t]+)#([^ \t]+)\s*$")
 _TASK_NUMBER = re.compile(r"^(\d+(?:\.\d+)+)\b")
+CHECKED_TASK = re.compile(r"(?m)^\s*- \[[xX]\] (\d+(?:\.\d+)+)\b")
+ARCHIVE_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}-")
 
 
 class TaskCommitError(Exception):
@@ -128,7 +131,10 @@ def validate_change(root: Path, change: str) -> None:
         suffix = f": {detail}" if detail else ""
         raise TaskCommitError(f"openspec apply failed{suffix}")
 
-    expected = completed_task_ids(parse_apply_tasks(result.stdout))
+    require_trailers(root, change, completed_task_ids(parse_apply_tasks(result.stdout)))
+
+
+def require_trailers(root: Path, change: str, expected: list[str]) -> None:
     if not expected:
         return
 
@@ -174,10 +180,51 @@ def active_change_names(root: Path) -> list[str]:
     return names
 
 
-def validate_active_changes(root: Path) -> None:
-    """Validate task-commit trailers for every active OpenSpec change."""
+# openspec: sdd-flow-simplify 1.2
+def archived_changes(root: Path, base: str) -> dict[str, Path]:
+    """Map change IDs to archive directories that the branch added since base."""
+    try:
+        result = subprocess.run(
+            [
+                "git", "diff", "--name-only", "--diff-filter=A", f"{base}...HEAD",
+                "--", "openspec/changes/archive/",
+            ],
+            cwd=root,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    except OSError as error:
+        raise TaskCommitError("git executable unavailable") from error
+    if result.returncode:
+        raise TaskCommitError(f"git diff against base {base} failed")
+    changes: dict[str, Path] = {}
+    for line in result.stdout.splitlines():
+        parts = Path(line).parts
+        if len(parts) < 5 or parts[4] != "tasks.md":
+            continue
+        name = parts[3]
+        change = ARCHIVE_NAME.sub("", name)
+        changes[change] = root / "openspec" / "changes" / "archive" / name
+    return changes
+
+
+def checked_task_ids(tasks_file: Path) -> list[str]:
+    try:
+        text = tasks_file.read_text(encoding="utf-8")
+    except OSError as error:
+        raise TaskCommitError(f"cannot read {tasks_file}") from error
+    return CHECKED_TASK.findall(text)
+
+
+def validate_active_changes(root: Path, base: str | None = None) -> None:
+    """Validate active changes, plus changes the branch archived since base."""
     for change in active_change_names(root):
         validate_change(root, change)
+    if not base:
+        return
+    for change, directory in sorted(archived_changes(root, base).items()):
+        require_trailers(root, change, checked_task_ids(directory / "tasks.md"))
 
 
 def repo_root() -> Path:
@@ -202,9 +249,16 @@ def main(argv: list[str] | None = None) -> int:
         "validate", help="validate one active change by change ID"
     )
     validate.add_argument("change")
-    commands.add_parser(
+    active = commands.add_parser(
         "validate-active",
         help="validate every active OpenSpec change (PR quality gate)",
+    )
+    active.add_argument(
+        "--base",
+        help=(
+            "also validate changes archived since this ref; "
+            "defaults to origin/$GITHUB_BASE_REF when set"
+        ),
     )
     args = parser.parse_args(argv)
     try:
@@ -212,7 +266,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "validate":
             validate_change(root, args.change)
         else:
-            validate_active_changes(root)
+            base_ref = os.environ.get("GITHUB_BASE_REF")
+            base = args.base or (f"origin/{base_ref}" if base_ref else None)
+            validate_active_changes(root, base)
     except TaskCommitError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

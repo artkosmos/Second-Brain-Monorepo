@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -262,6 +266,175 @@ class ArchiveChangeTests(unittest.TestCase):
                 ["validate", "--all", "--strict"],
             ],
         )
+
+
+GIT_IDENTITY = {
+    "GIT_AUTHOR_NAME": "SDD Test",
+    "GIT_AUTHOR_EMAIL": "sdd@example.test",
+    "GIT_COMMITTER_NAME": "SDD Test",
+    "GIT_COMMITTER_EMAIL": "sdd@example.test",
+}
+
+
+class ArchiveCommitTests(unittest.TestCase):
+    # openspec: sdd-flow-simplify 4.1
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp_dir.name)
+        self.environment = mock.patch.dict(os.environ, GIT_IDENTITY)
+        self.environment.start()
+        self.git("init", "-q")
+        change = self.root / "openspec" / "changes" / "demo-change"
+        change.mkdir(parents=True)
+        (change / "tasks.md").write_text("- [x] 1.1 Done\n", encoding="utf-8")
+        self.git("add", "openspec")
+        self.git("commit", "-qm", "feature work")
+
+    def tearDown(self) -> None:
+        self.environment.stop()
+        self.temp_dir.cleanup()
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=self.root, text=True, capture_output=True, check=True
+        ).stdout.strip()
+
+    def fake_archive(self, root: Path, change: str) -> None:
+        destination = root / "openspec" / "changes" / "archive" / f"2026-12-10-{change}"
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(root / "openspec" / "changes" / change), str(destination))
+
+    def commit_archive(self) -> str:
+        with mock.patch.object(ARCHIVE, "archive_change", side_effect=self.fake_archive):
+            return ARCHIVE.commit_archive(self.root, "demo-change")
+
+    def test_archive_creates_its_own_commit(self) -> None:
+        before = self.git("rev-parse", "HEAD")
+        commit = self.commit_archive()
+        self.assertEqual(commit, self.git("rev-parse", "HEAD"))
+        self.assertEqual(self.git("rev-parse", "HEAD~1"), before)
+        self.assertEqual(
+            self.git("log", "-1", "--format=%s"), "chore(openspec): archive demo-change"
+        )
+        self.assertIn("OpenSpec-Change: demo-change", self.git("log", "-1", "--format=%b"))
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_archive_commit_holds_only_openspec_files(self) -> None:
+        (self.root / "app.py").write_text("x = 1\n", encoding="utf-8")
+        self.commit_archive()
+        files = self.git("show", "--name-only", "--format=", "HEAD").splitlines()
+        self.assertTrue(files)
+        self.assertTrue(all(name.startswith("openspec/") for name in files))
+        self.assertIn("app.py", self.git("status", "--porcelain"))
+
+    def test_archive_commit_includes_approved_patterns(self) -> None:
+        patterns = self.root / "docs" / "sdd" / "project-patterns.md"
+        patterns.parent.mkdir(parents=True)
+        patterns.write_text("# Project patterns\n", encoding="utf-8")
+        self.git("add", "docs")
+        self.git("commit", "-qm", "patterns file")
+        patterns.write_text("# Project patterns\n\n- New rule.\n", encoding="utf-8")
+        (self.root / "app.py").write_text("x = 1\n", encoding="utf-8")
+        self.commit_archive()
+        files = self.git("show", "--name-only", "--format=", "HEAD").splitlines()
+        self.assertIn("docs/sdd/project-patterns.md", files)
+        self.assertNotIn("app.py", files)
+        ARCHIVE.unarchive_change(self.root, "demo-change")
+        self.assertEqual(patterns.read_text(encoding="utf-8"), "# Project patterns\n")
+
+    def test_archive_without_staged_changes_fails(self) -> None:
+        with (
+            mock.patch.object(ARCHIVE, "archive_change"),
+            self.assertRaisesRegex(ARCHIVE.ArchiveError, "no staged OpenSpec changes"),
+        ):
+            ARCHIVE.commit_archive(self.root, "demo-change")
+
+    def test_unarchive_reverts_the_archive_commit(self) -> None:
+        archive_commit = self.commit_archive()
+        ARCHIVE.unarchive_change(self.root, "demo-change")
+        self.assertTrue((self.root / "openspec" / "changes" / "demo-change").is_dir())
+        self.assertFalse((self.root / "openspec" / "changes" / "archive").exists())
+        self.assertEqual(self.git("rev-parse", "HEAD~1"), archive_commit)
+        self.assertIn(archive_commit, self.git("log", "-1", "--format=%b"))
+
+    def test_unarchive_reverts_the_newest_archive_commit(self) -> None:
+        self.commit_archive()
+        ARCHIVE.unarchive_change(self.root, "demo-change")
+        second = self.commit_archive()
+        ARCHIVE.unarchive_change(self.root, "demo-change")
+        self.assertTrue((self.root / "openspec" / "changes" / "demo-change").is_dir())
+        self.assertEqual(self.git("rev-parse", "HEAD~1"), second)
+
+    def test_unarchive_of_an_active_change_fails_without_commit(self) -> None:
+        before = self.git("rev-parse", "HEAD")
+        with self.assertRaisesRegex(ARCHIVE.ArchiveError, "not archived"):
+            ARCHIVE.unarchive_change(self.root, "demo-change")
+        self.assertEqual(self.git("rev-parse", "HEAD"), before)
+
+    def test_unarchive_without_archive_commit_fails(self) -> None:
+        shutil.rmtree(self.root / "openspec" / "changes" / "demo-change")
+        with self.assertRaisesRegex(ARCHIVE.ArchiveError, "no archive commit"):
+            ARCHIVE.unarchive_change(self.root, "other-change")
+
+
+class CheckPullRequestTests(unittest.TestCase):
+    # openspec: sdd-flow-simplify 4.1
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp_dir.name)
+        (self.root / "openspec" / "changes" / "archive").mkdir(parents=True)
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def body(self, marker: str) -> str:
+        return f"## Summary\n\nWork.\n\n{marker}\n\n## Notes\n"
+
+    def test_active_change_fails(self) -> None:
+        (self.root / "openspec" / "changes" / "demo-change").mkdir()
+        with self.assertRaisesRegex(ARCHIVE.ArchiveError, "still active"):
+            ARCHIVE.check_pull_request(self.root, self.body("OpenSpec-Change: demo-change"))
+
+    def test_archived_change_passes(self) -> None:
+        (self.root / "openspec" / "changes" / "archive" / "2026-12-10-demo-change").mkdir()
+        ARCHIVE.check_pull_request(self.root, self.body("OpenSpec-Change: demo-change"))
+        ARCHIVE.check_pull_request(
+            self.root, self.body("OpenSpec-Change: demo-change").replace("\n", "\r\n")
+        )
+
+    def test_change_missing_from_archive_fails(self) -> None:
+        (self.root / "openspec" / "changes" / "archive" / "2026-12-10-other").mkdir()
+        with self.assertRaisesRegex(ARCHIVE.ArchiveError, "no archive directory"):
+            ARCHIVE.check_pull_request(self.root, self.body("OpenSpec-Change: demo-change"))
+
+    def test_none_passes(self) -> None:
+        ARCHIVE.check_pull_request(self.root, self.body("OpenSpec-Change: none"))
+
+    def test_invalid_markers_fail(self) -> None:
+        cases = (
+            ("missing", self.body("")),
+            ("placeholder", self.body("OpenSpec-Change: <change-id-or-none>")),
+            ("two markers", self.body("OpenSpec-Change: none\nOpenSpec-Change: demo")),
+            ("commented", self.body("<!--\nOpenSpec-Change: none\n-->")),
+            ("empty body", ""),
+        )
+        for name, body in cases:
+            with self.subTest(name=name), self.assertRaises(ARCHIVE.ArchiveError):
+                ARCHIVE.check_pull_request(self.root, body)
+
+    def test_cli_reports_failure(self) -> None:
+        (self.root / "openspec" / "changes" / "demo-change").mkdir()
+        output = io.StringIO()
+        with (
+            mock.patch.object(ARCHIVE, "repo_root", return_value=self.root),
+            redirect_stdout(output),
+            redirect_stderr(output),
+        ):
+            failed = ARCHIVE.main(["check-pr", "--body", "OpenSpec-Change: demo-change"])
+            passed = ARCHIVE.main(["check-pr", "--body", "OpenSpec-Change: none"])
+        self.assertEqual(failed, 1)
+        self.assertEqual(passed, 0)
+        self.assertIn("still active", output.getvalue())
 
 
 if __name__ == "__main__":

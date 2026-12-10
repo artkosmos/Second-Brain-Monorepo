@@ -5,40 +5,30 @@
 OpenSpec-Change: <change-id-or-none>
 
 <!--
-Feature PRs for OpenSpec work must replace the placeholder with one active
-change ID. Use "none" only when this PR has no OpenSpec change. An archive
-merge request is offered after `scripts/sdd_state.py archive` finishes, and
-opened only if the human says yes. It does not use this marker.
+Replace the placeholder with the change ID, or with "none" when this PR has no
+OpenSpec change. Keep exactly one such line. The "OpenSpec / Archived" check
+fails while the named change is still active under openspec/changes/.
 -->
 
 ## OpenSpec execution (when this PR is a change)
 
-- The change proposal must declare `standard` or `hard`, its rationale, and
-  **human approval of the plan and mode before implementation** (see
-  `openspec/config.yaml` and `docs/sdd/workflow.md`).
-- **Standard:** OpenSpec apply loop and ordinary code/spec review; no `.sdd/`
-  ceremony required.
-- **Hard:** `.cursor/skills/openspec-superpowers-sdd` and
-  `execution-contract.md`; local evidence, retries, and G1–G4 as documented in
-  `docs/sdd/workflow.md`.
+- The proposal declares `standard` or `hard` with the human's approval of the
+  plan and mode before implementation (see `docs/sdd/workflow.md`).
+- Both modes end with a clean final review. Its last step is the archive
+  commit `chore(openspec): archive <change-id>`, which applies the delta specs
+  to `openspec/specs/` and records approved project patterns in
+  `docs/sdd/project-patterns.md` before this PR opens.
+- Review feedback: run `python3 scripts/openspec_archive.py unarchive <change-id>`,
+  fix, pass the final review again, and archive again.
 
 ## Task commit trailers
 
-For every completed tracked task `X.Y` on this branch, include exactly one
-reachable commit whose message body contains:
+Every completed task `X.Y` has exactly one reachable commit whose body holds:
 
 ```text
 OpenSpec-Task: <change-id>#X.Y
 ```
 
-Do not stack corrective commits for the same task ID. In hard mode, create that
-trailer commit only after a clean task review; failed reviews keep working-tree
-fixes without an `OpenSpec-Task` commit. Do not put `openspec:` markers in
-Markdown (`.md`) files.
-
-CI runs `python3 scripts/validate_task_commits.py validate-active` on pull
-requests. Hard-mode G3 runs the same checks for the change before the gate passes.
-
-Linked epics: record parent epic and prerequisite changes in the OpenSpec
-proposal metadata; each linked change keeps its own tasks, this marker, and
-archive lifecycle.
+Do not stack corrective commits for the same task ID. In hard mode, the
+trailer commit comes only after a clean task review. No `openspec:` markers in
+Markdown files. CI runs `python3 scripts/validate_task_commits.py validate-active`.

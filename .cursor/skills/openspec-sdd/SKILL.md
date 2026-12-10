@@ -4,31 +4,41 @@ description: Invoke this skill only when the user explicitly types the slash com
 disable-model-invocation: true
 ---
 
-# OpenSpecSDD
+# OpenSpec SDD router
 
-This is the only entry point for the OpenSpec SDD flow. If the user did not type `/openspec-sdd` or the skill name `openspec-sdd` in this message, stop. Do not start OpenSpec. Do not read a proposal, spec, or the bridge skill. Do ordinary work.
+This is the only entry point for the OpenSpec SDD flow, for planning and for
+implementation. If the user did not type `/openspec-sdd` or `openspec-sdd` in
+this message, stop and do ordinary work.
+
+Contract: `.cursor/skills/openspec-superpowers-sdd/execution-contract.md`.
+Read only the section named below.
 
 ## 1. Select the change
 
-Run `openspec list --json`.
+Run `openspec list --json` and list `.sdd/*/workflow-state.yaml`.
 
-- The user named a change: use that name.
-- One active change: use it and say the name.
-- Several active changes: list the names and wait for the user to pick one.
-- None: say so and wait. Do not create a change in this step.
+- The user named a change: use it.
+- Exactly one active change: use it and say its name.
+- Several: list them and wait for the user to pick. Never guess.
+- None, or the user asks for new work: go to Planning.
 
-## 2. Load and judge scope
+## 2. Pick the phase
 
-Read that change's `proposal.md` and the spec files under its `specs/` directory. Do not read `design.md`, `tasks.md`, or `decision-log.md` yet.
+Read only the `## Scope` section of `proposal.md` (mode and approval lines).
 
-From the proposal and specs, state in a short paragraph: what the change covers, what it excludes, and whether it touches auth, a public contract, a migration, or destructive work.
+| Situation | Phase | Contract section |
+|---|---|---|
+| No change, or the proposal lacks a mode or a recorded human approval | Planning | Planning |
+| Approved `standard` change with open tasks or no final review yet | Standard implementation | Standard mode |
+| Approved `hard` change, state in `implementation_ready` through `verification` | Hard implementation | follow `openspec-superpowers-sdd/SKILL.md` |
+| Clean final review, hard state `archived` or `pr_open`, PR feedback, a merged PR, or the human asks to archive or unarchive | PR, archive, cleanup | PR, archive, and cleanup |
+| Blocked state, or the human asks for a handoff | Handoff | Handoffs and blocked state |
 
-## 3. Ask for the mode
+The mode comes from the approved proposal. Do not ask for it again. If the
+human wants another mode, the change returns to Planning: update the proposal
+and record the new approval.
 
-Ask the user to choose `standard` or `hard`. Mention the mode already written in the proposal when one is there. Wait for the answer. Do not choose the mode yourself.
+## 3. Implementation needs a fresh chat
 
-## 4. Route
-
-**standard.** Follow `.agents/skills/openspec-apply-change/SKILL.md`. OpenSpec apply is the engine. Do not start subagent-driven development.
-
-**hard.** Follow `.cursor/skills/openspec-superpowers-sdd/SKILL.md` and only the current section of `.cursor/skills/openspec-superpowers-sdd/execution-contract.md`. Superpowers `subagent-driven-development` is the engine: one implementer, then one task reviewer, and one final review.
+Planning ends with "open a new chat and run `/openspec-sdd`". Never start
+implementation in the planning chat.

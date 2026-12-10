@@ -3,6 +3,4 @@ description: Applies only when the user explicitly invokes the openspec-sdd skil
 alwaysApply: false
 ---
 
-This rule applies solely when the user explicitly invokes the openspec-sdd skill with /openspec-sdd.
-
-Context retrieval: read only the section of `.cursor/skills/openspec-superpowers-sdd/execution-contract.md` for the current phase. Do not read that file whole. Do not read `skills/subagent-driven-development/SKILL.md`, `using-git-worktrees`, or `finishing-a-development-branch` up front. Hard-mode dispatch uses `implementer-prompt.md` and `task-reviewer-prompt.md` only; the final review uses `requesting-code-review/code-reviewer.md` once. From `openspec instructions apply --json`, keep the active task's id, description, sourcePath, and line. Read a spec or design section only when that task cites it. Do not read proposal, design, tasks, or the decision log up front.
+Follow `.cursor/skills/openspec-sdd/SKILL.md` and the Retrieval section of `.cursor/skills/openspec-superpowers-sdd/execution-contract.md`. Read one contract section per phase, not the whole file.

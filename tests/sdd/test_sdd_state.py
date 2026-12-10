@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "sdd_state.py"
+ARCHIVE_SCRIPT = SCRIPT.with_name("openspec_archive.py")
 SPEC = importlib.util.spec_from_file_location("sdd_state", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 SDD_STATE = importlib.util.module_from_spec(SPEC)
@@ -27,7 +28,9 @@ class SddStateTests(unittest.TestCase):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.repo = Path(self.temp_dir.name)
         subprocess.run(["git", "init", "-q"], cwd=self.repo, check=True)
-        (self.repo / ".gitignore").write_text(".sdd/\n", encoding="utf-8")
+        (self.repo / ".gitignore").write_text(
+            ".sdd/\nbin/\n.gh-pr-views.json\n", encoding="utf-8"
+        )
         executable = self.repo / "bin" / "openspec"
         executable.parent.mkdir()
         executable.write_text(
@@ -77,6 +80,8 @@ class SddStateTests(unittest.TestCase):
         self.environment["GIT_AUTHOR_EMAIL"] = "sdd@example.test"
         self.environment["GIT_COMMITTER_NAME"] = "SDD Test"
         self.environment["GIT_COMMITTER_EMAIL"] = "sdd@example.test"
+        self.git("add", ".gitignore")
+        self.git("commit", "-qm", "repository base")
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
@@ -188,7 +193,8 @@ class SddStateTests(unittest.TestCase):
             "final-review.md",
             "Spec compliance: PASS\nTask quality: APPROVED\n"
             "Critical blockers: 0\nImportant blockers: 0\n"
-            "Verification: PASS\nVerification evidence: tests passed\n",
+            "Verification: PASS\nVerification evidence: tests passed\n"
+            "Scenario coverage: COMPLETE\n",
         )
         self.command(
             "set-gate", "demo", "g4", "passed", "--evidence", evidence,
@@ -203,26 +209,46 @@ class SddStateTests(unittest.TestCase):
         self.command("transition", "demo", "implementation_ready")
         self.command("transition", "demo", "implementation")
 
+    def git(self, *args: str) -> str:
+        return subprocess.run(
+            ["git", *args], cwd=self.repo, text=True, capture_output=True,
+            check=True, env=self.environment,
+        ).stdout.strip()
+
     def archive_state(self) -> None:
-        self.initialize_to_implementation()
-        self.pass_g3()
-        self.command("transition", "demo", "verification")
-        self.pass_g4()
-        self.command("transition", "demo", "pr_open")
-        self.command(
-            "set-pr", "demo", "--url", "https://example.test/pr/1", "--head-sha", "abc"
-        )
-        self.command("transition", "demo", "awaiting_archive")
         self.write_openspec_change(["# Tasks", "", "- [x] 1.1 Done"])
         (self.repo / "openspec" / "changes" / "demo" / "proposal.md").write_text(
             "# Proposal\n", encoding="utf-8"
         )
-        self.write_github()
-        self.prepare_git_remote()
+        self.git("add", "openspec")
+        self.git("commit", "-qm", "init")
+        self.initialize_to_implementation()
+        self.pass_g3()
+        self.command("transition", "demo", "verification")
+        self.pass_g4()
+        self.write_github(feature_merged=False)
 
-    def write_github(
-        self, *, feature_merged: bool = True, archive_merged: bool = True
-    ) -> None:
+    def archive_and_open_pr(self) -> None:
+        if not (self.repo / "openspec" / "changes" / "demo").is_dir():
+            self.write_openspec_change(["# Tasks", "", "- [x] 1.1 Done"])
+            self.git("add", "openspec")
+            self.git("commit", "-qm", "change artifacts")
+        self.command("archive", "demo")
+        self.command("transition", "demo", "pr_open")
+
+    def unarchive(self, *, success: bool = True) -> subprocess.CompletedProcess[str]:
+        result = subprocess.run(
+            [sys.executable, str(ARCHIVE_SCRIPT), "unarchive", "demo"],
+            cwd=self.repo, text=True, capture_output=True,
+            env=self.environment, check=False,
+        )
+        if success:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0)
+        return result
+
+    def write_github(self, *, feature_merged: bool = True) -> None:
         def view(oid: str, merged: bool) -> dict:
             if not merged:
                 return {"state": "OPEN", "mergedAt": None, "mergeCommit": None}
@@ -233,49 +259,9 @@ class SddStateTests(unittest.TestCase):
             }
 
         (self.repo / ".gh-pr-views.json").write_text(
-            json.dumps({
-                "https://example.test/pr/1": view("def", feature_merged),
-                "https://example.test/pr/2": view("fed", archive_merged),
-            }),
+            json.dumps({"https://example.test/pr/1": view("def", feature_merged)}),
             encoding="utf-8",
         )
-
-    def prepare_git_remote(self) -> None:
-        subprocess.run(
-            ["git", "add", ".gitignore"], cwd=self.repo, check=True, env=self.environment
-        )
-        subprocess.run(
-            ["git", "commit", "-qm", "init"], cwd=self.repo, check=True, env=self.environment
-        )
-        bare = self.repo / "origin.git"
-        subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
-        subprocess.run(
-            ["git", "remote", "add", "origin", str(bare)], cwd=self.repo, check=True
-        )
-        branch = subprocess.run(
-            ["git", "branch", "--show-current"],
-            cwd=self.repo, text=True, capture_output=True, check=True,
-        ).stdout.strip()
-        subprocess.run(
-            ["git", "push", "-q", "-u", "origin", f"HEAD:refs/heads/{branch}"],
-            cwd=self.repo, check=True, env=self.environment,
-        )
-
-    def remote_heads(self) -> str:
-        result = subprocess.run(
-            ["git", "ls-remote", "--heads", "origin"],
-            cwd=self.repo,
-            text=True,
-            capture_output=True,
-            check=True,
-        )
-        return result.stdout
-
-    def write_archive_files(self) -> None:
-        archived = self.repo / "openspec" / "changes" / "archive" / "2026-11-30-demo"
-        archived.mkdir(parents=True)
-        (archived / "proposal.md").write_text("# Proposal\n", encoding="utf-8")
-        (archived / "tasks.md").write_text("- [x] 1.1 Done\n", encoding="utf-8")
 
     def test_init_creates_default_json_yaml_state(self) -> None:
         self.command("init", "demo")
@@ -614,22 +600,32 @@ class SddStateTests(unittest.TestCase):
             "Critical blockers: 0\n"
             "Important blockers: 0\n"
             "Verification: PASS\n"
-            "Verification evidence: full quality command exited 0\n",
+            "Verification evidence: full quality command exited 0\n"
+            "Scenario coverage: COMPLETE\n",
         )
         args = SDD_STATE.argparse.Namespace(
             change="demo", gate="g4", status="passed",
             evidence="whole branch approved", evidence_file=str(final_review),
         )
         SDD_STATE.command_set_gate(args, self.repo)
-        self.assertEqual(self.state()["gates"]["g4"]["status"], "passed")
-        final_review.write_text(
+        g4 = self.state()["gates"]["g4"]
+        self.assertEqual(g4["status"], "passed")
+        self.assertEqual(g4["head_sha"], self.git("rev-parse", "HEAD"))
+        important_blocker = (
             "Spec compliance: PASS\nTask quality: APPROVED\n"
             "Critical blockers: 0\nImportant blockers: 1\n"
-            "Verification: PASS\nVerification evidence: tests\n",
-            encoding="utf-8",
+            "Verification: PASS\nVerification evidence: tests\n"
+            "Scenario coverage: COMPLETE\n"
         )
-        with self.assertRaisesRegex(SDD_STATE.StateError, "final-review"):
-            SDD_STATE.command_set_gate(args, self.repo)
+        missing_coverage = (
+            "Spec compliance: PASS\nTask quality: APPROVED\n"
+            "Critical blockers: 0\nImportant blockers: 0\n"
+            "Verification: PASS\nVerification evidence: tests\n"
+        )
+        for content in (important_blocker, missing_coverage):
+            final_review.write_text(content, encoding="utf-8")
+            with self.assertRaisesRegex(SDD_STATE.StateError, "final-review"):
+                SDD_STATE.command_set_gate(args, self.repo)
 
     def test_g3_and_g4_pass_guards(self) -> None:
         self.initialize_to_implementation()
@@ -656,7 +652,7 @@ class SddStateTests(unittest.TestCase):
         state = self.state()
         state["gates"]["g4"]["status"] = "passed"
         self.state_path().write_text(json.dumps(state), encoding="utf-8")
-        self.command("transition", "demo", "pr_open", success=False)
+        self.command("archive", "demo", success=False)
         review = self.review_file(
             "final-review", "Spec compliance: PASS\nTask quality: APPROVED\n"
         )
@@ -665,7 +661,7 @@ class SddStateTests(unittest.TestCase):
             "complete-task", "demo", "--task", "final-review", "--evidence-file", str(review)
         )
         self.pass_g4("reviewed")
-        self.command("transition", "demo", "pr_open")
+        self.archive_and_open_pr()
 
     def test_g3_and_g4_pass_only_in_their_bound_stages(self) -> None:
         self.command("init", "demo")
@@ -709,7 +705,7 @@ class SddStateTests(unittest.TestCase):
         self.assertIn("verification task", invalidated["evidence"])
         self.assertIn("verification-finding", invalidated["evidence"])
         self.assertNotEqual(invalidated["updated_at"], passed_at)
-        self.command("transition", "demo", "pr_open", success=False)
+        self.command("archive", "demo", success=False)
 
         review = self.review_file(
             "verification-finding", "Spec compliance: PASS\nTask quality: APPROVED\n"
@@ -719,9 +715,9 @@ class SddStateTests(unittest.TestCase):
             "complete-task", "demo", "--task", "verification-finding",
             "--evidence-file", str(review),
         )
-        self.command("transition", "demo", "pr_open", success=False)
+        self.command("archive", "demo", success=False)
         self.pass_g4("fresh review after finding")
-        self.command("transition", "demo", "pr_open")
+        self.archive_and_open_pr()
 
     def test_verification_to_implementation_invalidates_g3_and_g4(self) -> None:
         self.initialize_to_implementation()
@@ -750,20 +746,20 @@ class SddStateTests(unittest.TestCase):
             self.assertIn("implementation task", gate["evidence"])
             self.assertIn("implementation-fix", gate["evidence"])
 
-    def test_pr_transition_reports_each_failed_precondition(self) -> None:
+    def test_archive_reports_each_failed_precondition(self) -> None:
         self.initialize_to_implementation()
         self.pass_g3("reviewed")
         self.command("transition", "demo", "verification")
-        missing_g4 = self.command("transition", "demo", "pr_open", success=False)
-        self.assertIn("G4 must pass before pr_open", missing_g4.stderr)
+        missing_g4 = self.command("archive", "demo", success=False)
+        self.assertIn("fresh G4", missing_g4.stderr)
 
         self.pass_g4("reviewed")
         self.command("set-task", "demo", "verification-finding")
         state = self.state()
         state["gates"]["g4"]["status"] = "passed"
         self.state_path().write_text(json.dumps(state), encoding="utf-8")
-        active_task = self.command("transition", "demo", "pr_open", success=False)
-        self.assertIn("active_task must be empty before pr_open", active_task.stderr)
+        active_task = self.command("archive", "demo", success=False)
+        self.assertIn("idle active change", active_task.stderr)
 
         review = self.review_file(
             "verification-finding", "Spec compliance: PASS\nTask quality: APPROVED\n"
@@ -773,8 +769,21 @@ class SddStateTests(unittest.TestCase):
             "complete-task", "demo", "--task", "verification-finding", "--evidence-file", str(review)
         )
         self.command("block", "demo", "manual verification hold")
-        blocked = self.command("transition", "demo", "pr_open", success=False)
-        self.assertIn("state is blocked before pr_open", blocked.stderr)
+        blocked = self.command("archive", "demo", success=False)
+        self.assertIn("idle active change", blocked.stderr)
+
+    def test_pr_open_requires_archived_change(self) -> None:
+        # openspec: sdd-flow-simplify 4.2
+        self.archive_state()
+        early = self.command("transition", "demo", "pr_open", success=False)
+        self.assertIn("illegal transition: verification -> pr_open", early.stderr)
+        self.command("archive", "demo")
+        self.write_openspec_change(["# Tasks", "", "- [x] 1.1 Done"])
+        restored = self.command("transition", "demo", "pr_open", success=False)
+        self.assertIn("must be archived", restored.stderr)
+        self.git("clean", "-fdq", "openspec/changes/demo")
+        self.command("transition", "demo", "pr_open")
+        self.assertEqual(self.state()["stage"], "pr_open")
 
     def test_loads_legacy_retry_state(self) -> None:
         self.command("init", "demo")
@@ -901,45 +910,12 @@ class SddStateTests(unittest.TestCase):
         self.assertIn("filesystem operation failed", stderr.getvalue())
         self.assertNotIn("traceback", stderr.getvalue().lower())
 
-    def test_archive_transition_requires_merged_feature_and_archive_evidence(self) -> None:
-        self.initialize_to_implementation()
-        self.pass_g3()
-        self.command("transition", "demo", "verification")
-        self.pass_g4()
-        self.command("transition", "demo", "pr_open")
-        missing_pr = self.command("transition", "demo", "awaiting_archive", success=False)
-        self.assertIn("feature pull request URL is required", missing_pr.stderr)
-        self.command(
-            "set-pr", "demo", "--url", "https://example.test/pr/1", "--head-sha", "abc"
-        )
-        self.command("transition", "demo", "awaiting_archive")
-        self.write_openspec_change(["# Tasks", "", "- [x] 1.1 Done"])
-        (self.repo / "openspec" / "changes" / "demo" / "proposal.md").write_text(
-            "# Proposal\n", encoding="utf-8"
-        )
-        self.prepare_git_remote()
-        self.write_github(feature_merged=False)
-        not_merged = self.command("archive", "demo", success=False)
-        self.assertIn("pull request is not merged", not_merged.stderr)
-        self.assertEqual(self.state()["stage"], "awaiting_archive")
-        self.assertFalse((self.repo / "openspec" / "changes" / "archive").exists())
-        self.write_github()
-        prepared = self.command("archive", "demo")
-        self.assertIn("archived demo", prepared.stdout)
-        self.assertNotIn("pull request", prepared.stdout.lower())
-        self.assertFalse(self.state_path().parent.exists())
-        self.assertFalse((self.repo / ".sdd" / "demo.cleanup-tombstone").exists())
-        self.assertNotIn("openspec/archive-demo-", self.remote_heads())
-        self.assertTrue(
-            (self.repo / "openspec" / "changes" / "archive" / "2026-11-30-demo" / "tasks.md").is_file()
-        )
-
     def test_pr_feedback_requires_reentry_and_fresh_gates(self) -> None:
         self.initialize_to_implementation()
         self.pass_g3()
         self.command("transition", "demo", "verification")
         self.pass_g4()
-        self.command("transition", "demo", "pr_open")
+        self.archive_and_open_pr()
         self.command(
             "set-pr", "demo", "--url", "https://example.test/pr/1",
             "--head-sha", "abc",
@@ -951,16 +927,14 @@ class SddStateTests(unittest.TestCase):
             direct.stderr,
         )
 
+        archived = self.command("transition", "demo", "implementation", success=False)
+        self.assertIn("openspec_archive.py unarchive demo", archived.stderr)
+        self.unarchive()
         self.command("transition", "demo", "implementation")
         state = self.state()
         self.assertEqual(
             state["pull_request"],
-            {
-                "url": "https://example.test/pr/1",
-                "head_sha": "abc",
-                "merged_sha": None,
-                "checks_green": False,
-            },
+            {"url": "https://example.test/pr/1", "head_sha": "abc"},
         )
         for gate_name in ("g3", "g4"):
             self.assertEqual(state["gates"][gate_name]["status"], "pending")
@@ -978,84 +952,136 @@ class SddStateTests(unittest.TestCase):
         self.command("transition", "demo", "verification", success=False)
         self.pass_g3("fresh review after PR feedback")
         self.command("transition", "demo", "verification")
-        self.command("transition", "demo", "pr_open", success=False)
+        self.command("archive", "demo", success=False)
         self.pass_g4("fresh final review after PR feedback")
-        self.command("transition", "demo", "pr_open")
+        self.archive_and_open_pr()
         self.assertEqual(self.state()["pull_request"]["url"], "https://example.test/pr/1")
 
-    def test_awaiting_archive_rejects_unresolved_feedback_state(self) -> None:
-        self.initialize_to_implementation()
-        self.pass_g3()
-        self.command("transition", "demo", "verification")
-        self.pass_g4()
-        self.command("transition", "demo", "pr_open")
-        self.command(
-            "set-pr", "demo", "--url", "https://example.test/pr/1",
-            "--head-sha", "abc", "--merged-sha", "def", "--checks-green",
+    def test_archive_commits_on_feature_branch_after_g4(self) -> None:
+        # openspec: sdd-flow-simplify 1.1
+        self.archive_state()
+        branch = self.git("branch", "--show-current")
+        archived = self.command("archive", "demo")
+        self.assertIn("archived demo", archived.stdout)
+        self.assertEqual(self.git("branch", "--show-current"), branch)
+        message = self.git("log", "-1", "--format=%B")
+        self.assertIn("OpenSpec-Change: demo", message)
+        self.assertNotIn("Feature-Merge-SHA", message)
+        self.assertFalse((self.repo / "openspec" / "changes" / "demo").exists())
+        self.assertTrue(
+            (self.repo / "openspec" / "changes" / "archive" / "2026-11-30-demo" / "tasks.md").is_file()
         )
-        clean = self.state()
+        self.assertEqual(self.state()["stage"], "archived")
+        self.command("archive", "demo", success=False)
 
+    def test_archive_rejects_files_outside_openspec_changed_after_g4(self) -> None:
+        # openspec: sdd-flow-simplify 1.1
+        self.archive_state()
+        (self.repo / "untracked.py").write_text("x = 1\n", encoding="utf-8")
+        untracked = self.command("archive", "demo", success=False)
+        self.assertIn("untracked.py", untracked.stderr)
+        self.git("add", "untracked.py")
+        self.git("commit", "-qm", "late code")
+        committed = self.command("archive", "demo", success=False)
+        self.assertIn("files outside openspec/ and docs/sdd/project-patterns.md changed since G4", committed.stderr)
+        self.assertEqual(self.state()["stage"], "verification")
+        self.assertTrue((self.repo / "openspec" / "changes" / "demo").is_dir())
+
+    def test_archive_allows_openspec_only_edits_after_g4(self) -> None:
+        # openspec: sdd-flow-simplify 1.1
+        self.archive_state()
+        (self.repo / "openspec" / "changes" / "demo" / "proposal.md").write_text(
+            "# Proposal\n\nClarified.\n", encoding="utf-8"
+        )
+        patterns = self.repo / "docs" / "sdd" / "project-patterns.md"
+        patterns.parent.mkdir(parents=True)
+        patterns.write_text("# Project patterns\n\n- New rule.\n", encoding="utf-8")
+        self.command("archive", "demo")
+        self.assertEqual(self.state()["stage"], "archived")
+        files = self.git("show", "--name-only", "--format=", "HEAD").splitlines()
+        self.assertIn("docs/sdd/project-patterns.md", files)
+
+    def test_archive_rejects_unready_state(self) -> None:
+        # openspec: sdd-flow-simplify 1.1
+        self.archive_state()
+        clean = self.state()
         cases = (
-            ("active task", {"active_task": "pr-feedback"}, "active_task must be empty"),
-            ("blocked", {"status": "blocked"}, "state is blocked"),
-            (
-                "stale G4",
-                {"gates": {**clean["gates"], "g4": {
-                    **clean["gates"]["g4"], "status": "pending",
-                }}},
-                "fresh G4 must pass",
-            ),
+            ("active task", {"active_task": "pr-feedback"}, "idle active change"),
+            ("blocked", {"status": "blocked"}, "idle active change"),
+            ("stale G4", {"gates": {**clean["gates"], "g4": {
+                **clean["gates"]["g4"], "status": "pending", "head_sha": None,
+            }}}, "fresh G4"),
+            ("wrong stage", {"stage": "pr_open"}, "verification stage"),
         )
         for name, changes, expected in cases:
             with self.subTest(name=name):
                 state = json.loads(json.dumps(clean))
                 state.update(changes)
                 self.state_path().write_text(json.dumps(state), encoding="utf-8")
-                result = self.command(
-                    "transition", "demo", "awaiting_archive", success=False
-                )
+                result = self.command("archive", "demo", success=False)
                 self.assertIn(expected, result.stderr)
+        self.assertTrue((self.repo / "openspec" / "changes" / "demo").is_dir())
 
-        self.state_path().write_text(json.dumps(clean), encoding="utf-8")
-        self.command("transition", "demo", "awaiting_archive")
-
-    def test_cleanup_requires_matching_shas_and_is_idempotent(self) -> None:
+    def test_cleanup_requires_merged_pr_and_is_idempotent(self) -> None:
+        # openspec: sdd-flow-simplify 1.1
         self.archive_state()
-        prepared = self.command("archive", "demo")
-        self.assertIn("archived demo", prepared.stdout)
-        self.assertNotIn("pull request", prepared.stdout.lower())
-        self.assertFalse(self.state_path().parent.exists())
-        self.assertNotIn("openspec/archive-demo-", self.remote_heads())
-        self.command("archive", "demo")
-
-    def test_cleanup_recovers_after_rmtree_failure(self) -> None:
-        self.archive_state()
-        args = SDD_STATE.argparse.Namespace(change="demo")
-        with (
-            mock.patch.object(SDD_STATE, "github_pull_request", return_value="def"),
-            mock.patch.object(
-                SDD_STATE, "prepare_archive",
-                return_value={
-                    "base": "main",
-                    "branch": "openspec/archive-demo-def",
-                    "commit": "abc",
-                },
-            ),
-            mock.patch("shutil.rmtree", side_effect=OSError("injected delete failure")),
-            self.assertRaisesRegex(SDD_STATE.StateError, "cleanup deletion failed"),
-        ):
-            SDD_STATE.command_archive(args, self.repo)
-        tombstone = self.repo / ".sdd" / "demo.cleanup-tombstone"
-        self.assertFalse(self.state_path().parent.exists())
-        self.assertTrue(tombstone.exists())
-        recorded = json.loads(
-            (tombstone / "workflow-state.yaml").read_text(encoding="utf-8")
+        early = self.command("cleanup", "demo", success=False)
+        self.assertIn("archived or pr_open stage", early.stderr)
+        self.archive_and_open_pr()
+        no_url = self.command("cleanup", "demo", success=False)
+        self.assertIn("pull request URL is required", no_url.stderr)
+        self.command(
+            "set-pr", "demo", "--url", "https://example.test/pr/1", "--head-sha", "abc"
         )
-        self.assertEqual(recorded["stage"], "awaiting_archive")
-        self.assertIsNone(recorded["archive"]["pr_url"])
-        self.assertEqual(recorded["archive"]["status"], "pending")
+        open_pr = self.command("cleanup", "demo", success=False)
+        self.assertIn("pull request is not merged", open_pr.stderr)
+        self.assertTrue(self.state_path().is_file())
+        self.write_github(feature_merged=True)
+        self.command("cleanup", "demo")
+        self.assertFalse(self.state_path().parent.exists())
+        self.command("cleanup", "demo")
+
+    def test_cleanup_finishes_after_partial_delete(self) -> None:
+        # openspec: sdd-flow-simplify 1.1
+        self.command("init", "demo")
+        self.state_path().unlink()
+        (self.state_path().parent / "handoffs").mkdir()
+        self.command("cleanup", "demo")
+        self.assertFalse(self.state_path().parent.exists())
+
+    def test_pr_feedback_after_archive_requires_revert(self) -> None:
+        # openspec: sdd-flow-simplify 1.1
+        self.archive_state()
         self.command("archive", "demo")
-        self.assertFalse(tombstone.exists())
+        blocked = self.command("transition", "demo", "implementation", success=False)
+        self.assertIn("openspec_archive.py unarchive demo", blocked.stderr)
+        self.unarchive()
+        self.unarchive(success=False)
+        self.command("transition", "demo", "implementation")
+        state = self.state()
+        self.assertEqual(state["stage"], "implementation")
+        for gate_name in ("g3", "g4"):
+            self.assertEqual(state["gates"][gate_name]["status"], "pending")
+            self.assertIsNone(state["gates"][gate_name]["head_sha"])
+
+    def test_migrates_state_from_older_utility(self) -> None:
+        # openspec: sdd-flow-simplify 1.1
+        self.command("init", "demo")
+        state = self.state()
+        state["stage"] = "awaiting_archive"
+        state["archive"] = {
+            "pr_url": None, "head_sha": None, "merged_sha": None, "status": "pending",
+        }
+        state["pull_request"].update({"merged_sha": None, "checks_green": False})
+        for gate in state["gates"].values():
+            gate.pop("head_sha")
+        self.state_path().write_text(json.dumps(state), encoding="utf-8")
+        self.command("set-role", "demo", "human_owner")
+        migrated = self.state()
+        self.assertEqual(migrated["stage"], "pr_open")
+        self.assertNotIn("archive", migrated)
+        self.assertEqual(set(migrated["pull_request"]), {"url", "head_sha"})
+        self.assertIsNone(migrated["gates"]["g1"]["head_sha"])
 
 
 if __name__ == "__main__":
