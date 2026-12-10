@@ -126,8 +126,17 @@ class WorkflowTests(unittest.TestCase):
     def execute(
         self, command: list[str], *, success: bool = True
     ) -> subprocess.CompletedProcess[str]:
+        environment = os.environ.copy()
+        # The temp repo has no origin. CI exports GITHUB_BASE_REF, and
+        # validate-active would then diff origin/<base> and fail.
+        environment.pop("GITHUB_BASE_REF", None)
         result = subprocess.run(
-            command, cwd=self.repo, text=True, capture_output=True, check=False
+            command,
+            cwd=self.repo,
+            text=True,
+            capture_output=True,
+            env=environment,
+            check=False,
         )
         if success:
             self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
@@ -143,6 +152,7 @@ class WorkflowTests(unittest.TestCase):
         self, *arguments: str, success: bool = True
     ) -> subprocess.CompletedProcess[str]:
         environment = os.environ.copy()
+        environment.pop("GITHUB_BASE_REF", None)
         environment.setdefault("GIT_AUTHOR_NAME", "SDD Test")
         environment.setdefault("GIT_AUTHOR_EMAIL", "sdd@example.test")
         environment.setdefault("GIT_COMMITTER_NAME", "SDD Test")
