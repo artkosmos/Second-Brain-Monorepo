@@ -2,12 +2,13 @@
 # openspec: t11-api-docker 1.1
 # openspec: t11-api-docker 3.2
 # openspec: t21-async-sqlalchemy 2.1
+# openspec: t21-async-sqlalchemy 4.1
 import asyncio
 from collections.abc import AsyncIterator
 
 import pytest
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
+from httpx2 import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.db import get_session
@@ -15,7 +16,9 @@ from app.core.settings import Settings, load_settings
 from app.main import create_app
 
 
-def test_app_uses_settings_passed_to_create_app(db_engine: AsyncEngine) -> None:
+async def test_app_uses_settings_passed_to_create_app(
+    db_engine: AsyncEngine,
+) -> None:
     process_cookie_name = load_settings().jwt_cookie_name
     settings = load_settings().model_copy(
         update={
@@ -33,21 +36,24 @@ def test_app_uses_settings_passed_to_create_app(db_engine: AsyncEngine) -> None:
             yield session
 
     application.dependency_overrides[get_session] = override_get_session
-    client = TestClient(application)
+    transport = ASGITransport(app=application)
     try:
-        assert application.state.settings is settings
-        response = client.post(
-            "/auth/register",
-            json={"email": "factory@example.com", "password": "secret123"},
-        )
-        assert response.status_code == 201
-        assert client.cookies.get("task41_access")
-        assert client.cookies.get("task41_refresh")
-        assert client.cookies.get(process_cookie_name) is None
-        assert client.get("/user/me").status_code == 200
+        async with (
+            application.router.lifespan_context(application),
+            AsyncClient(transport=transport, base_url="http://test") as client,
+        ):
+            assert application.state.settings is settings
+            response = await client.post(
+                "/auth/register",
+                json={"email": "factory@example.com", "password": "secret123"},
+            )
+            assert response.status_code == 201
+            assert client.cookies.get("task41_access")
+            assert client.cookies.get("task41_refresh")
+            assert client.cookies.get(process_cookie_name) is None
+            assert (await client.get("/user/me")).status_code == 200
     finally:
-        client.close()
-        asyncio.run(application.state.engine.dispose())
+        await application.state.engine.dispose()
 
 
 def test_create_app_without_settings_loads_process_settings(

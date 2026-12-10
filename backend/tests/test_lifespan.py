@@ -1,13 +1,12 @@
 # openspec: t03-feature-modules 4.3
 # openspec: t11-api-docker 1.2
 # openspec: t21-async-sqlalchemy 2.1
-import asyncio
+# openspec: t21-async-sqlalchemy 4.1
 from pathlib import Path
 from typing import Literal
 
 import pytest
 from alembic.config import Config
-from fastapi.testclient import TestClient
 
 from app.core.settings import load_settings
 from app.main import create_app, resolve_alembic_ini
@@ -16,7 +15,7 @@ type AppEnv = Literal["dev", "staging", "prod"]
 
 
 @pytest.mark.parametrize("app_env", ["dev", "staging", "prod"])
-def test_lifespan_runs_alembic_check_only_in_dev(
+async def test_lifespan_runs_alembic_check_only_in_dev(
     monkeypatch: pytest.MonkeyPatch,
     app_env: AppEnv,
 ) -> None:
@@ -35,13 +34,11 @@ def test_lifespan_runs_alembic_check_only_in_dev(
         settings = load_settings().model_copy(update={"app_env": app_env})
 
     application = create_app(settings)
-    client = TestClient(application)
     try:
-        with client:
+        async with application.router.lifespan_context(application):
             pass
     finally:
-        client.close()
-        asyncio.run(application.state.engine.dispose())
+        await application.state.engine.dispose()
 
     if app_env == "dev":
         assert len(calls) == 1

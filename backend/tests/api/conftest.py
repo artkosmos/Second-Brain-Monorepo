@@ -1,11 +1,10 @@
 # openspec: t21-async-sqlalchemy 2.1
-import asyncio
-from collections.abc import AsyncIterator, Iterator
-from contextlib import contextmanager
+# openspec: t21-async-sqlalchemy 4.1
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import pytest
-from fastapi.testclient import TestClient
-from httpx2 import Response
+from httpx2 import ASGITransport, AsyncClient, Response
 from psycopg import Connection
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -26,7 +25,7 @@ _DEFAULT_TEST_PASSWORD = "secret123"
 
 
 @pytest.fixture
-def db_engine(postgresql: Connection) -> Iterator[AsyncEngine]:
+async def db_engine(postgresql: Connection) -> AsyncIterator[AsyncEngine]:
     info = postgresql.info
     engine = create_async_engine(
         async_postgres_url(
@@ -41,11 +40,11 @@ def db_engine(postgresql: Connection) -> Iterator[AsyncEngine]:
     try:
         yield engine
     finally:
-        asyncio.run(engine.dispose())
+        await engine.dispose()
 
 
-@contextmanager
-def _app_client(db_engine: AsyncEngine) -> Iterator[TestClient]:
+@asynccontextmanager
+async def _app_client(db_engine: AsyncEngine) -> AsyncIterator[AsyncClient]:
     settings = load_settings().model_copy(update={"jwt_cookie_secure": False})
     application = create_app(settings)
     assert application.state.settings is settings
@@ -56,24 +55,24 @@ def _app_client(db_engine: AsyncEngine) -> Iterator[TestClient]:
             yield session
 
     application.dependency_overrides[get_session] = override_get_session
-    client = TestClient(application)
-    try:
+    transport = ASGITransport(app=application)
+    async with (
+        application.router.lifespan_context(application),
+        AsyncClient(transport=transport, base_url="http://test") as client,
+    ):
         yield client
-    finally:
-        client.close()
-        asyncio.run(application.state.engine.dispose())
 
 
 @pytest.fixture
-def api_client(db_engine: AsyncEngine) -> Iterator[TestClient]:
-    with _app_client(db_engine) as client:
+async def api_client(db_engine: AsyncEngine) -> AsyncIterator[AsyncClient]:
+    async with _app_client(db_engine) as client:
         yield client
 
 
-def register_user(
-    client: TestClient, email: str, password: str = _DEFAULT_TEST_PASSWORD
+async def register_user(
+    client: AsyncClient, email: str, password: str = _DEFAULT_TEST_PASSWORD
 ) -> Response:
-    response = client.post(
+    response = await client.post(
         "/auth/register",
         json={"email": email, "password": password},
     )
@@ -84,16 +83,16 @@ def register_user(
 
 
 @pytest.fixture
-def auth_client(api_client: TestClient) -> TestClient:
-    register_user(api_client, "user@example.com")
+async def auth_client(api_client: AsyncClient) -> AsyncClient:
+    await register_user(api_client, "user@example.com")
 
     return api_client
 
 
 @pytest.fixture
-def other_auth_client(db_engine: AsyncEngine) -> Iterator[TestClient]:
-    with _app_client(db_engine) as client:
-        register_user(client, "other@example.com")
+async def other_auth_client(db_engine: AsyncEngine) -> AsyncIterator[AsyncClient]:
+    async with _app_client(db_engine) as client:
+        await register_user(client, "other@example.com")
         yield client
 
 
@@ -106,10 +105,10 @@ def created_note_sample() -> NoteCreate:
 
 
 @pytest.fixture
-def created_note(
-    auth_client: TestClient, created_note_sample: NoteCreate
+async def created_note(
+    auth_client: AsyncClient, created_note_sample: NoteCreate
 ) -> NoteResponse:
-    response: Response = auth_client.post(
+    response: Response = await auth_client.post(
         url="/notes", json=created_note_sample.model_dump()
     )
     assert response.status_code == 201

@@ -1,5 +1,6 @@
 # openspec: t21-async-sqlalchemy 2.1
 # openspec: t21-async-sqlalchemy 3.1
+# openspec: t21-async-sqlalchemy 4.1
 import asyncio
 from logging.config import fileConfig
 
@@ -15,7 +16,8 @@ from app.core.settings import load_settings
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Keep application loggers enabled. The dev lifespan runs this check.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 _ = app.modules
 target_metadata = Base.metadata

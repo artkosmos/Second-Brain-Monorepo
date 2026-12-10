@@ -14,7 +14,7 @@
 
 ## 4. Async API tests
 
-- [ ] 4.1 Set `asyncio_mode = auto`. Keep the sync psycopg schema loader. Open test sessions with asyncpg and `NullPool` on that same database. Replace `TestClient` with `httpx2.AsyncClient` and `ASGITransport`, and override `get_session` with an async generator. Covers scenario "The next test starts empty". Verify with `cd backend && uv run pytest -v && uv run ruff check . && uv run mypy`.
+- [x] 4.1 Set `asyncio_mode = auto`. Keep the sync psycopg schema loader. Open test sessions with asyncpg and `NullPool` on that same database. Replace `TestClient` with `httpx2.AsyncClient` and `ASGITransport`, and override `get_session` with an async generator. Covers scenario "The next test starts empty". Verify with `cd backend && uv run pytest -v && uv run ruff check . && uv run mypy`.
 
 ## 5. Concurrency proof and ADR
 
