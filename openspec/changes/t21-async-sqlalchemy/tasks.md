@@ -10,7 +10,7 @@
 
 ## 3. Alembic
 
-- [ ] 3.1 Run online Alembic on an async engine with `NullPool` and the same connect arguments as the app. Call `alembic check` from the dev lifespan via `asyncio.to_thread`. Covers scenario "Online upgrade avoids the application pool". Verify with `cd backend && uv run alembic check`.
+- [x] 3.1 Run online Alembic on an async engine with `NullPool` and the same connect arguments as the app. Call `alembic check` from the dev lifespan via `asyncio.to_thread`. Covers scenario "Online upgrade avoids the application pool". Verify with `cd backend && uv run alembic check`.
 
 ## 4. Async API tests
 

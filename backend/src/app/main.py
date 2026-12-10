@@ -6,6 +6,7 @@
 # openspec: t11-api-docker 1.2
 # openspec: t11-api-docker 3.2
 # openspec: t21-async-sqlalchemy 2.1
+# openspec: t21-async-sqlalchemy 3.1
 import asyncio
 import logging
 from collections.abc import AsyncIterator

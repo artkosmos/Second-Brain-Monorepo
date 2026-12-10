@@ -1,4 +1,5 @@
 # openspec: t21-async-sqlalchemy 2.1
+# openspec: t21-async-sqlalchemy 3.1
 import asyncio
 from logging.config import fileConfig
 
