@@ -48,11 +48,9 @@ Build them next to the engine, not inside the URL.
 - Prepared-statement cache size 0 on both the SQLAlchemy asyncpg argument
   (`prepared_statement_cache_size`) and asyncpg's own `statement_cache_size`.
 - `server_settings["statement_timeout"] = "5000"`.
-- TLS only when `postgres_sslmode` is set. `require` means encrypt without
-  certificate verification, matching today's psycopg `sslmode=require`: an
-  `SSLContext` with `check_hostname = False` and `verify_mode = CERT_NONE`.
-  Do not pass the string `"require"` through; asyncpg does not treat it as
-  libpq `sslmode`.
+- TLS only when `APP_ENV` is `prod` and `postgres_sslmode` is `require`.
+  The connect argument is `ssl="require"`, and asyncpg verifies the
+  certificate. Any other combination adds no `ssl` key and raises no error.
 - Pool: `pool_size=5`, `max_overflow=5`, `pool_pre_ping=True`,
   `pool_recycle=300`, `echo=True`.
 
@@ -123,8 +121,8 @@ TLS mapping, and the pool of 5 + 5. No ADR directory exists yet.
 ## Risks / Trade-offs
 
 - [Supavisor rejects prepared statements] → both statement-cache settings are 0.
-- [asyncpg TLS is stricter than libpq `require`] → `require` maps to TLS
-  without certificate checks, same as today.
+- [asyncpg verifies certificates for `ssl="require"`] → that argument is
+  set only in production. Other environments add no `ssl` key.
 - [10 connections times Render instances can pass the Supabase cap] → pool is
   5 + 5 for the current single instance. Raising it is a later change.
 - [`asyncio.run` inside the lifespan] → `alembic check` goes through

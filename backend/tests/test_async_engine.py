@@ -1,9 +1,7 @@
 # openspec: t21-async-sqlalchemy 2.1
 import inspect
-import ssl
 from collections.abc import Mapping
 
-import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.pool import QueuePool
 
@@ -14,7 +12,7 @@ from app.core.settings import load_settings
 def _connect_params(engine: AsyncEngine) -> Mapping[str, object]:
     pool = engine.pool
     seen: set[int] = set()
-    stack = [pool._creator]
+    stack: list[object] = [pool._creator]
     while stack:
         current = stack.pop()
         if not callable(current) or id(current) in seen:
@@ -52,22 +50,48 @@ def test_engine_disables_the_statement_cache() -> None:
     assert params["server_settings"] == {"statement_timeout": "5000"}
 
 
-def test_require_tls_uses_context_and_url_has_no_sslmode() -> None:
-    settings = load_settings().model_copy(update={"postgres_sslmode": "require"})
+def test_prod_require_adds_ssl_require_and_url_has_no_sslmode() -> None:
+    settings = load_settings().model_copy(
+        update={
+            "app_env": "prod",
+            "postgres_sslmode": "require",
+            "jwt_cookie_secure": True,
+        }
+    )
     engine, _session_factory = create_engine_and_session_factory(settings)
     params = _connect_params(engine)
-    context = params["ssl"]
 
     assert settings.database_url.startswith("postgresql+asyncpg://")
     assert "sslmode" not in settings.database_url
     assert "sslmode" not in engine.url.query
-    assert isinstance(context, ssl.SSLContext)
-    assert context.check_hostname is False
-    assert context.verify_mode == ssl.CERT_NONE
+    assert params["ssl"] == "require"
 
 
-def test_sslmode_other_than_require_is_rejected() -> None:
-    settings = load_settings().model_copy(update={"postgres_sslmode": "verify-full"})
+def test_dev_require_omits_ssl_connect_arg() -> None:
+    settings = load_settings().model_copy(
+        update={"app_env": "dev", "postgres_sslmode": "require"}
+    )
+    engine, _session_factory = create_engine_and_session_factory(settings)
+    params = _connect_params(engine)
 
-    with pytest.raises(ValueError, match="POSTGRES_SSLMODE"):
-        create_engine_and_session_factory(settings)
+    assert "ssl" not in params
+
+
+def test_prod_without_sslmode_omits_ssl_connect_arg() -> None:
+    settings = load_settings().model_copy(
+        update={"app_env": "prod", "postgres_sslmode": None, "jwt_cookie_secure": True}
+    )
+    engine, _session_factory = create_engine_and_session_factory(settings)
+    params = _connect_params(engine)
+
+    assert "ssl" not in params
+
+
+def test_dev_without_sslmode_omits_ssl_connect_arg() -> None:
+    settings = load_settings().model_copy(
+        update={"app_env": "dev", "postgres_sslmode": None}
+    )
+    engine, _session_factory = create_engine_and_session_factory(settings)
+    params = _connect_params(engine)
+
+    assert "ssl" not in params

@@ -27,9 +27,10 @@
   it already speaks `sslmode` and `prepare_threshold=0`, but T2.1 names
   asyncpg and the pooler constraint is met by turning the statement cache off.
 - `POSTGRES_SSLMODE` is passed as a connect argument, not as an `sslmode`
-  query parameter. asyncpg rejects that query parameter. Only unset and
-  `require` are accepted. Any other value raises `ValueError` instead of
-  connecting without TLS.
+  query parameter. asyncpg rejects that query parameter. When `APP_ENV` is
+  `prod` and `POSTGRES_SSLMODE` is `require`, `connect_args` gets
+  `ssl="require"` and asyncpg verifies TLS itself. Otherwise no `ssl` key is
+  added and no error is raised, including for other sslmode values.
 - Application engine: `pool_size=5`, `max_overflow=5`, `pool_pre_ping=True`,
   `pool_recycle=300`, prepared-statement cache size 0, `statement_timeout`
   5000 ms. `echo=True` stays. Alembic online uses `NullPool` and does not use

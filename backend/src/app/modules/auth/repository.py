@@ -14,7 +14,7 @@ from app.modules.auth.models import RefreshTokensORM
 
 
 def _naive_utc(value: datetime) -> datetime:
-    # asyncpg rejects an aware value for TIMESTAMP WITHOUT TIME ZONE.
+    # asyncpg requires a value without timezone.
     if value.tzinfo is None:
         return value
     return value.astimezone(UTC).replace(tzinfo=None)

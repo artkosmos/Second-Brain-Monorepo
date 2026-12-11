@@ -53,13 +53,20 @@ Each application database connection SHALL disable prepared-statement caching.
 - **THEN** the prepared-statement cache size is 0
 
 ### Requirement: Configured TLS is applied
-When `POSTGRES_SSLMODE` is set, an application connection SHALL use that TLS
-mode. The database URL SHALL NOT carry an `sslmode` query parameter.
+The database URL SHALL NOT carry an `sslmode` query parameter. When `APP_ENV`
+is `prod` and `POSTGRES_SSLMODE` is `require`, an application connection SHALL
+pass `ssl="require"`. Any other combination SHALL NOT add an `ssl` connect
+argument and SHALL NOT raise.
 
-#### Scenario: Require TLS
-- **WHEN** `POSTGRES_SSLMODE` is `require`
-- **THEN** the connection uses TLS
+#### Scenario: Production require uses asyncpg TLS
+- **WHEN** `APP_ENV` is `prod` and `POSTGRES_SSLMODE` is `require`
+- **THEN** the connection arguments include `ssl` equal to `require`
 - **AND** the database URL has no `sslmode` query parameter
+
+#### Scenario: TLS is omitted otherwise
+- **WHEN** `APP_ENV` is not `prod` or `POSTGRES_SSLMODE` is not `require`
+- **THEN** the connection arguments have no `ssl` key
+- **AND** no error is raised
 
 ### Requirement: Migrations use an unpooled async connection
 An online schema migration SHALL use one asynchronous database connection and
