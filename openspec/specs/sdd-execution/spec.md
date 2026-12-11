@@ -132,16 +132,13 @@ report the feature PR as merged.
 - **WHEN** the change is archived and GitHub reports the feature PR as open
 - **THEN** cleanup fails and keeps the local state
 
-### Requirement: Rollup and archive are separate commits
+### Requirement: Rollup commits patterns before archive
 Every archive SHALL run one `decision-log-rollup` pass after G4 and before the
 archive command. G4 SHALL record `HEAD` before that pass. When the human
-approves patterns, the rollup commit SHALL contain only
-`openspec/project-patterns.md`, with subject `chore(openspec): rollup <change>`
-and body `OpenSpec-Change: <change>`. When the pass finds no candidates, it
-SHALL NOT create a commit. The archive commit SHALL NOT contain
-`openspec/project-patterns.md`. Archive SHALL refuse while that file has
-uncommitted changes. Unarchive SHALL revert only the archive commit and SHALL
-leave the rollup commit in place.
+approves patterns, that pass SHALL commit only `openspec/project-patterns.md`,
+with subject `chore(openspec): rollup <change>` and body
+`OpenSpec-Change: <change>`. When the pass finds no candidates, it SHALL NOT
+create a commit.
 
 #### Scenario: Rollup finds approved patterns
 - **GIVEN** the rollup proposes a pattern and the human approves it
@@ -153,6 +150,11 @@ leave the rollup commit in place.
 - **WHEN** the rollup finds no new recurring decision
 - **THEN** there is no rollup commit, and the archive commit holds only
   `openspec/` changes from the archive
+
+### Requirement: Archive leaves the rollup commit alone
+The archive commit SHALL NOT contain `openspec/project-patterns.md`. Archive
+SHALL refuse while that file has uncommitted changes. Unarchive SHALL revert
+only the archive commit and SHALL leave the rollup commit in place.
 
 #### Scenario: Patterns are still dirty
 - **WHEN** `openspec/project-patterns.md` has uncommitted changes
