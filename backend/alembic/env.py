@@ -37,8 +37,8 @@ async def _run_migrations() -> None:
     await connectable.dispose()
 
 
-def run_migrations() -> None:
+def apply_migrations_async() -> None:
     asyncio.run(_run_migrations())
 
 
-run_migrations()
+apply_migrations_async()
