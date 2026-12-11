@@ -33,4 +33,5 @@ OpenSpec-Task: <change-id>#X.Y
 Do not put two sections in one commit, and do not repeat a task ID. In hard
 mode, that commit comes only after a clean review of the section's last
 subtask. No `openspec:` markers in Markdown files. CI runs
-`python3 scripts/validate_task_commits.py validate-active`.
+`python3 scripts/validate_task_commits.py validate-active --no-section-commit`
+and does not fail when a section's tasks span more than one commit.

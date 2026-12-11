@@ -23,6 +23,7 @@ jobs:
       - run: openspec validate --all --strict
       - run: >-
           python3 scripts/validate_task_commits.py validate-active
+          --no-section-commit
           ${{ github.base_ref && format('--base origin/{0}', github.base_ref) || '' }}
       - run: python3 -m unittest discover -s tests/sdd -v
 

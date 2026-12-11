@@ -138,8 +138,10 @@ behavior, not the decisions.
 The **Quality gates** workflow runs on pull requests and manual dispatch:
 
 - `openspec validate --all --strict`
-- `python3 scripts/validate_task_commits.py validate-active --base origin/<base>`:
-  trailers for active changes and for changes the branch archived
+- `python3 scripts/validate_task_commits.py validate-active --no-section-commit --base origin/<base>`:
+  missing, duplicate, and mixed-section trailers for active changes and for
+  changes the branch archived. A section split across commits does not fail
+  this pull-request check. The agent gate still requires one commit per `## N`.
 - `python3 -m unittest discover -s tests/sdd`
 - backend `ruff` and `mypy`, frontend lint
 

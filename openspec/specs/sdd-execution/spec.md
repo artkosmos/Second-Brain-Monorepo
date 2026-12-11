@@ -47,12 +47,12 @@ handoffs, and G1–G4.
 - **THEN** its execution follows the local SDD state and task-review protocol
 
 ### Requirement: Completed tasks have traceable commits
-Each completed `## N` section SHALL map to exactly one reachable Git commit.
-That commit's message SHALL contain `OpenSpec-Task: <change-id>#<task-id>`
-once for every tracked subtask of that section and for no subtask of another
-section. A validator SHALL reject a missing section commit, a commit that
-mixes sections, or a duplicate task id before feature-PR validation and
-before G3 in hard mode. `## Workflow follow-up` SHALL NOT produce a commit.
+Each completed `## N` section SHALL map to exactly one reachable Git commit
+when the agent closes that section. That commit SHALL contain
+`OpenSpec-Task: <change-id>#<task-id>` once for every subtask of that section
+and for none of another section. The agent gate SHALL reject a missing section
+commit, a mixed-section commit, or a duplicate task id before G3 in hard mode.
+`## Workflow follow-up` SHALL NOT produce a commit.
 
 #### Scenario: One section has one commit
 - **WHEN** tasks `2.1` and `2.2` of change `sample-change` are complete
@@ -71,6 +71,19 @@ before G3 in hard mode. `## Workflow follow-up` SHALL NOT produce a commit.
 - **WHEN** one reachable commit contains both `OpenSpec-Task: sample-change#1.1`
   and `OpenSpec-Task: sample-change#2.1`
 - **THEN** task-commit validation fails
+
+### Requirement: Feature-PR validation ignores a split section
+Feature-PR validation SHALL reject a missing trailer, a mixed-section commit,
+or a duplicate task id. It SHALL NOT reject a section whose closed tasks span
+more than one commit.
+
+#### Scenario: Feature-PR validation allows an extra commit
+- **WHEN** closed tasks `1.1` and `1.2` each have their own reachable commit
+- **THEN** feature-PR validation does not fail for that split
+
+#### Scenario: Feature-PR validation still rejects a missing trailer
+- **WHEN** a completed task has no reachable `OpenSpec-Task` trailer
+- **THEN** feature-PR validation fails
 
 ### Requirement: Hard-mode commits after a clean task review
 A hard-mode subtask SHALL stay uncommitted in the working tree until its task
