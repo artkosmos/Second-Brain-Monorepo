@@ -15,8 +15,9 @@ this repository's OpenSpec state alone. It models a **hard**-mode lifecycle;
 - Task loop: for each task the test reads real apply JSON, checks the
   `sourcePath` line, flips only that checkbox, and confirms progress grows by
   one. The first task fails review once, records `retry`, and has no
-  `OpenSpec-Task` commit until a clean review. `complete-task` refuses without
-  that commit.
+  `OpenSpec-Task` commit until a clean review of the section's last subtask.
+  `complete-task` of an earlier subtask does not require a trailer. The last
+  subtask's `complete-task` refuses without the section commit.
 - G3: `validate-active` passes, then G3 passes through the production checks:
   OpenSpec completion, the exact `progress.md` ledger, and task trailers.
 - Verification: a finding exhausts its retries, blocks the state, and rejects
@@ -35,13 +36,14 @@ this repository's OpenSpec state alone. It models a **hard**-mode lifecycle;
   second run does nothing.
 
 The unit suite in `tests/sdd/test_sdd_state.py` adds the edge cases: gates
-pass only in their stages, archive commits `openspec/project-patterns.md`
-with `openspec/` and refuses any other file changed
-since the G4 commit and every unready state, `pr_open` needs an archived
-change, feedback after archive needs `unarchive`, and old state files migrate
-on load. `tests/sdd/test_openspec_archive.py` covers the archive commit,
-`unarchive`, and `check-pr`. `tests/sdd/test_validate_task_commits.py` covers
-trailer matching, duplicates, and archived changes.
+pass only in their stages, archive refuses a dirty
+`openspec/project-patterns.md`, leaves a committed patterns file out of the
+archive commit, refuses any other file changed since the G4 commit, and
+refuses every unready state. `pr_open` needs an archived change, feedback
+after archive needs `unarchive`, and old state files migrate on load.
+`tests/sdd/test_openspec_archive.py` covers the archive commit, `unarchive`,
+and `check-pr`. `tests/sdd/test_validate_task_commits.py` covers one commit
+per section, mixed sections, duplicates, and archived changes.
 
 ## Not covered
 

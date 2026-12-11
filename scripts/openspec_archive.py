@@ -144,9 +144,23 @@ def archive_subject(change: str) -> str:
     return f"chore(openspec): archive {change}"
 
 
+PATTERNS_PATH = "openspec/project-patterns.md"
+
+
+def require_patterns_committed(root: Path) -> None:
+    """Refuse archive while the patterns file still has uncommitted changes."""
+    status = git(root, "status", "--porcelain", "--", PATTERNS_PATH)
+    if status:
+        raise ArchiveError(
+            "uncommitted openspec/project-patterns.md; "
+            "commit the rollup before archive"
+        )
+
+
 # openspec: sdd-flow-simplify 4.1 4.5
 def commit_archive(root: Path, change: str) -> str:
-    """Archive the change and commit `openspec/`, including project patterns."""
+    """Archive the change and commit `openspec/`, not project patterns."""
+    require_patterns_committed(root)
     archive_change(root, change)
     paths = ["openspec"]
     git(root, "add", "--", *paths)

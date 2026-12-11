@@ -14,21 +14,23 @@ fails while the named change is still active under openspec/changes/.
 
 - The proposal declares `standard` or `hard` with the human's approval of the
   plan and mode before implementation (see `docs/sdd/workflow.md`).
-- Both modes end with a clean final review. Its last step is the archive
-  commit `chore(openspec): archive <change-id>`, which applies the delta specs
-  to `openspec/specs/` and records approved project patterns in
-  `openspec/project-patterns.md` before this PR opens.
+- Both modes end with a clean final review. G4 records `HEAD`. A rollup
+  commit, when patterns change, contains only `openspec/project-patterns.md`.
+  The archive commit `chore(openspec): archive <change-id>` applies the delta
+  specs to `openspec/specs/` and does not include that file.
 - Review feedback: run `python3 scripts/openspec_archive.py unarchive <change-id>`,
   fix, pass the final review again, and archive again.
 
 ## Task commit trailers
 
-Every completed task `X.Y` has exactly one reachable commit whose body holds:
+Each `## N` section has exactly one reachable commit. Its body holds one line
+per subtask of that section and no subtask of another section:
 
 ```text
 OpenSpec-Task: <change-id>#X.Y
 ```
 
-Do not stack corrective commits for the same task ID. In hard mode, the
-trailer commit comes only after a clean task review. No `openspec:` markers in
-Markdown files. CI runs `python3 scripts/validate_task_commits.py validate-active`.
+Do not put two sections in one commit, and do not repeat a task ID. In hard
+mode, that commit comes only after a clean review of the section's last
+subtask. No `openspec:` markers in Markdown files. CI runs
+`python3 scripts/validate_task_commits.py validate-active`.

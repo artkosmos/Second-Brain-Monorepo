@@ -15,6 +15,7 @@ from typing import Any
 # openspec: add-execution-modes-and-task-commits 2.3
 TRAILER = re.compile(r"^OpenSpec-Task:\s*([^# \t]+)#([^ \t]+)\s*$")
 _TASK_NUMBER = re.compile(r"^(\d+(?:\.\d+)+)\b")
+_SECTION = re.compile(r"^(\d+)\.")
 CHECKED_TASK = re.compile(r"(?m)^\s*- \[[xX]\] (\d+(?:\.\d+)+)\b")
 ARCHIVE_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}-")
 
@@ -94,16 +95,34 @@ def commit_bodies(root: Path) -> list[str]:
     return bodies
 
 
-def trailer_counts(bodies: list[str], change: str) -> dict[str, int]:
-    counts: dict[str, int] = {}
+def section_of(task_id: str) -> str | None:
+    """Return the `## N` number for a `N.M` task id."""
+    match = _SECTION.match(task_id)
+    if match is None:
+        return None
+    return match.group(1)
+
+
+def trailers_by_commit(bodies: list[str], change: str) -> list[list[str]]:
+    """Task ids for `change` in each reachable commit, newest first."""
+    grouped: list[list[str]] = []
     for body in bodies:
+        ids: list[str] = []
         for line in body.splitlines():
             match = TRAILER.fullmatch(line)
             if match is None:
                 continue
             trailer_change, task_id = match.groups()
-            if trailer_change != change:
-                continue
+            if trailer_change == change:
+                ids.append(task_id)
+        grouped.append(ids)
+    return grouped
+
+
+def trailer_counts(bodies: list[str], change: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for ids in trailers_by_commit(bodies, change):
+        for task_id in ids:
             counts[task_id] = counts.get(task_id, 0) + 1
     return counts
 
@@ -135,10 +154,26 @@ def validate_change(root: Path, change: str) -> None:
 
 
 def require_trailers(root: Path, change: str, expected: list[str]) -> None:
+    """Require one commit per section, with each expected id exactly once."""
     if not expected:
         return
 
-    counts = trailer_counts(commit_bodies(root), change)
+    grouped = trailers_by_commit(commit_bodies(root), change)
+    for ids in grouped:
+        sections: set[str] = set()
+        for task_id in ids:
+            section = section_of(task_id)
+            if section is not None:
+                sections.add(section)
+        if len(sections) > 1:
+            raise TaskCommitError(
+                "commit mixes OpenSpec sections " + " and ".join(sorted(sections))
+            )
+
+    counts: dict[str, int] = {}
+    for ids in grouped:
+        for task_id in ids:
+            counts[task_id] = counts.get(task_id, 0) + 1
     for task_id in expected:
         seen = counts.get(task_id, 0)
         if seen == 1:
@@ -150,6 +185,21 @@ def require_trailers(root: Path, change: str, expected: list[str]) -> None:
         raise TaskCommitError(
             f"duplicate OpenSpec-Task trailer for completed task {task_id}"
         )
+
+    by_section: dict[str, list[str]] = {}
+    for task_id in expected:
+        section = section_of(task_id)
+        if section is None:
+            continue
+        by_section.setdefault(section, []).append(task_id)
+    for section, ids in by_section.items():
+        holders = [
+            commit_ids
+            for commit_ids in grouped
+            if any(task_id in commit_ids for task_id in ids)
+        ]
+        if len(holders) != 1:
+            raise TaskCommitError(f"section {section} tasks must share one commit")
 
 
 def list_changes(payload: Any) -> list[dict[str, Any]]:

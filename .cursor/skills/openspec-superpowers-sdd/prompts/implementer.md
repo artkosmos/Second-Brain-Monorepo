@@ -18,7 +18,8 @@ Work in: [REPO_ROOT].
   Follow every pattern when choosing tools, libraries, and constraints. If
   the task cannot follow one, stop and report BLOCKED with the pattern name.
 - Do not run `git commit`, `git reset`, `git stash`, or change branches. Leave
-  every change in the working tree. The orchestrator commits after review.
+  every change in the working tree. The orchestrator commits at the end of
+  the `## N` section, not after this subtask.
 - Mark each significant new or changed module, class, function, or test with
   one comment: `# openspec: [CHANGE] [TASK_ID]` or
   `// openspec: [CHANGE] [TASK_ID]`. Keep older markers. Never put markers in

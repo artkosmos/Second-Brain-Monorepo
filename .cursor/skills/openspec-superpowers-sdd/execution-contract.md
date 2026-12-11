@@ -69,9 +69,12 @@ These hold in both modes.
 - Markers: each significant new or changed module, class, function, or test
   gets one `# openspec: <change> <task-id>` or `// openspec: <change> <task-id>`
   comment. Keep older markers. No markers in Markdown files.
-- Commit: one commit per completed task, holding the code and the checkbox,
-  with `OpenSpec-Task: <change>#<task-id>` in the body. Fix commits made after
-  that carry no `OpenSpec-Task` trailer.
+- Commit: one git commit per `## N` section, after that section's last
+  subtask is done. The subject is the heading. The body has one
+  `OpenSpec-Task: <change>#<task-id>` line for each subtask of that section
+  and none from another section. Subtasks stay in the working tree until
+  then. `## Workflow follow-up` gets no commit. A fix commit after the final
+  review carries no `OpenSpec-Task` trailer.
 - Tests: run the checks the task names. Run `tests/sdd` only for the module of
   `scripts/` or `tests/sdd/` that the task changed. The full
   `python3 -m unittest discover -s tests/sdd` runs in CI, and once in the final
@@ -87,7 +90,8 @@ These hold in both modes.
 ## Standard mode
 
 1. For each incomplete task in dependency order: implement it, run its
-   verification, flip its checkbox, and create its trailer commit.
+   verification, and flip its checkbox. After the last subtask of a `## N`
+   section, create that section's one commit. Do not commit each subtask.
 2. After the last task, build the final review from
    `prompts/final-reviewer.md` with `BASE_SHA` = `git merge-base main HEAD`
    and `HEAD_SHA` = `HEAD`. Dispatch it once.
@@ -132,11 +136,13 @@ Require `implementation_ready` or `implementation`
    At `max_review_retries` (default 2) the state blocks; go to Handoffs and
    blocked state.
 7. Clean (`Spec compliance: PASS`, `Task quality: APPROVED`, zero Critical and
-   Important): flip the checkbox, create the trailer commit, rerun apply JSON
-   and confirm progress grew by one, append the ledger entry, then run
+   Important): flip the checkbox, rerun apply JSON and confirm progress grew
+   by one, append the ledger entry. If other subtasks of this `## N` are still
+   open, run `complete-task`; it does not require a trailer. When this was the
+   last subtask of `## N`, create the section commit, then run
    `python3 scripts/sdd_state.py complete-task <change> --task <task-id> --evidence-file <review.md>`.
-   It refuses without exactly one matching trailer. If any step fails, stop
-   with the task still active.
+   That call refuses unless the section commit is reachable. If any step
+   fails, stop with the task still active.
 8. Immediately `set-task` the next incomplete task in the same turn. Do not
    end the turn, ask to continue, or post a progress-only answer. Stop only on
    `all_done`, blocked state, a question only the human can answer, or a user
@@ -162,8 +168,10 @@ python3 scripts/sdd_state.py transition <change> verification
 ```
 
 G3 checks that OpenSpec reports the change `complete`, that the ledger has
-exactly one clean entry per task ID, and that every completed task has one
-trailer commit.
+exactly one clean entry per task ID, and that each `## N` section has one
+reachable commit carrying every one of its task trailers and no other
+section's. G4 still records the current `HEAD`, the last work commit, before
+rollup.
 
 Then run the project checks, dispatch `prompts/final-reviewer.md` once with
 `BASE_SHA` = `git merge-base main HEAD`, and save the reply unchanged as
@@ -176,8 +184,9 @@ python3 scripts/sdd_state.py set-gate <change> g4 passed \
 ```
 
 G4 needs the seven verdict lines from the final-reviewer prompt, including
-`Scenario coverage: COMPLETE`, and records `HEAD` as the reviewed commit. A
-passed G4 ends with the archive commit: go to PR, archive, and cleanup, step 1.
+`Scenario coverage: COMPLETE`, and records `HEAD` as the reviewed commit,
+before rollup. A passed G4 ends with rollup, then the archive commit: go to
+PR, archive, and cleanup, step 1.
 
 A final-review finding becomes a verification task (`set-task` in
 `verification`, which resets G4) or, for larger work,
@@ -187,14 +196,17 @@ it again.
 
 ## PR, archive, and cleanup
 
-1. Archive right after a clean final review; the commit is local and reverts
-   with one command. First run one `decision-log-rollup` pass: it asks the
-   human only when it finds candidate patterns, and writes approved ones to
-   `openspec/project-patterns.md` without committing. Then the archive command
-   applies the delta specs to `openspec/specs/`, moves the change to
-   `openspec/changes/archive/`, and makes one commit
-   `chore(openspec): archive <change>` with `OpenSpec-Change: <change>` that
-   holds `openspec/`, including the patterns file.
+1. Archive right after a clean final review; each of these commits is local.
+   G4 has already recorded `HEAD`, before rollup. First run one
+   `decision-log-rollup` pass. It asks the human only when it finds candidate
+   patterns. No candidates: no commit. Approved patterns go only into
+   `openspec/project-patterns.md`, and that pass commits only that file:
+   subject `chore(openspec): rollup <change>`, body `OpenSpec-Change: <change>`.
+   Then the archive command applies the delta specs to `openspec/specs/`,
+   moves the change to `openspec/changes/archive/`, and makes one commit
+   `chore(openspec): archive <change>` with `OpenSpec-Change: <change>`.
+   That commit does not include `openspec/project-patterns.md`. It refuses
+   if that file still has uncommitted changes.
    - Hard: `python3 scripts/sdd_state.py archive <change>`. It refuses unless
      the state is `verification`, idle, with a passed G4 and no file outside
      `openspec/` changed since the G4 commit. It sets
@@ -215,7 +227,7 @@ it again.
 
 4. PR feedback: first `python3 scripts/openspec_archive.py unarchive <change>`.
    It reverts the newest archive commit with a new commit and refuses while
-   the change is active, and restores the patterns file with it. Hard mode
+   the change is active. It does not revert the rollup commit. Hard mode
    then runs
    `transition <change> implementation` (resets G3 and G4, keeps PR data), the
    normal task loop, fresh G3 and G4, step 1, and `transition <change> pr_open`.

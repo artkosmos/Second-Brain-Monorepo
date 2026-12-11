@@ -449,6 +449,84 @@ class SddStateTests(unittest.TestCase):
         self.assertIsNone(self.state()["active_task"])
         self.assertEqual(self.state()["retry"]["attempts"], 0)
 
+    def test_intermediate_subtask_skips_trailer_until_section_commit(self) -> None:
+        self.initialize_to_implementation()
+        self.write_openspec_change([
+            "# Tasks",
+            "",
+            "## 1. Section",
+            "",
+            "- [x] 1.1 First",
+            "- [ ] 1.2 Second",
+        ])
+        self.command("set-task", "demo", "1.1")
+        review = self.review_file(
+            "1.1", "Spec compliance: PASS\nTask quality: APPROVED\n"
+        )
+        self.command(
+            "complete-task", "demo", "--task", "1.1", "--evidence-file", str(review)
+        )
+        self.assertNotIn("OpenSpec-Task: demo#1.1", self.git("log", "--format=%B"))
+        self.write_openspec_change([
+            "# Tasks",
+            "",
+            "## 1. Section",
+            "",
+            "- [x] 1.1 First",
+            "- [x] 1.2 Second",
+        ])
+        self.command("set-task", "demo", "1.2")
+        closing = self.review_file(
+            "1.2", "Spec compliance: PASS\nTask quality: APPROVED\n"
+        )
+        missing = self.command(
+            "complete-task", "demo", "--task", "1.2",
+            "--evidence-file", str(closing), success=False,
+        )
+        self.assertIn("complete-task requires task commit", missing.stderr)
+        path = self.repo / "section.txt"
+        path.write_text("section\n", encoding="utf-8")
+        self.git("add", "section.txt")
+        self.git(
+            "commit", "-qm",
+            "1. Section\n\nOpenSpec-Task: demo#1.1\nOpenSpec-Task: demo#1.2",
+        )
+        self.command(
+            "complete-task", "demo", "--task", "1.2", "--evidence-file", str(closing)
+        )
+        (self.repo / "bin" / "openspec").write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            "if sys.argv[1:] == ['--version']:\n"
+            " print('2.2.0')\n"
+            "elif sys.argv[1:3] == ['list', '--json']:\n"
+            " print(json.dumps({'changes':[{'name':'demo','status':'complete',"
+            "'completedTasks':2,'totalTasks':2}]}))\n"
+            "elif sys.argv[1:3] == ['instructions', 'apply']:\n"
+            " print(json.dumps({'tasks':["
+            "{'id':'1','description':'1.1 First','done':True,"
+            "'sourcePath':'openspec/changes/demo/tasks.md','line':5},"
+            "{'id':'2','description':'1.2 Second','done':True,"
+            "'sourcePath':'openspec/changes/demo/tasks.md','line':6}"
+            "]}))\n"
+            "else: sys.exit(0)\n",
+            encoding="utf-8",
+        )
+        progress = self.gate_file(
+            "progress.md",
+            "## Task 1.1\nCompletion: COMPLETE\n"
+            "Spec compliance: PASS\nTask quality: APPROVED\n"
+            "Evidence: tasks/1.1/review.md\n\n"
+            "## Task 1.2\nCompletion: COMPLETE\n"
+            "Spec compliance: PASS\nTask quality: APPROVED\n"
+            "Evidence: tasks/1.2/review.md\n",
+        )
+        self.command(
+            "set-gate", "demo", "g3", "passed", "--evidence", "section committed",
+            "--evidence-file", str(progress),
+        )
+        self.assertEqual(self.state()["gates"]["g3"]["status"], "passed")
+
     def test_complete_task_requires_exact_unique_clean_verdict_headers(self) -> None:
         self.initialize_to_implementation()
         self.command("set-task", "demo", "task-1")
@@ -987,18 +1065,27 @@ class SddStateTests(unittest.TestCase):
         self.assertEqual(self.state()["stage"], "verification")
         self.assertTrue((self.repo / "openspec" / "changes" / "demo").is_dir())
 
-    def test_archive_allows_openspec_only_edits_after_g4(self) -> None:
-        # openspec: sdd-flow-simplify 1.1
+    def test_archive_rejects_dirty_patterns_and_omits_committed_ones(self) -> None:
         self.archive_state()
-        (self.repo / "openspec" / "changes" / "demo" / "proposal.md").write_text(
-            "# Proposal\n\nClarified.\n", encoding="utf-8"
-        )
+        proposal = self.repo / "openspec" / "changes" / "demo" / "proposal.md"
+        proposal.write_text("# Proposal\n\nClarified.\n", encoding="utf-8")
         patterns = self.repo / "openspec" / "project-patterns.md"
         patterns.write_text("# Project patterns\n\n- New rule.\n", encoding="utf-8")
+        dirty = self.command("archive", "demo", success=False)
+        self.assertIn("uncommitted openspec/project-patterns.md", dirty.stderr)
+        self.assertEqual(self.state()["stage"], "verification")
+        self.assertTrue((self.repo / "openspec" / "changes" / "demo").is_dir())
+        self.git("add", "openspec/project-patterns.md")
+        self.git(
+            "commit", "-qm",
+            "chore(openspec): rollup demo\n\nOpenSpec-Change: demo",
+        )
         self.command("archive", "demo")
         self.assertEqual(self.state()["stage"], "archived")
         files = self.git("show", "--name-only", "--format=", "HEAD").splitlines()
-        self.assertIn("openspec/project-patterns.md", files)
+        self.assertNotIn("openspec/project-patterns.md", files)
+        self.assertTrue(any(name.endswith("proposal.md") for name in files))
+        self.assertIn("- New rule.", patterns.read_text(encoding="utf-8"))
 
     def test_archive_rejects_docs_patterns_file_after_g4(self) -> None:
         self.archive_state()

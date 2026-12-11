@@ -35,7 +35,7 @@ operations:
   archive:
     guidance:
       - Archive right after a clean final review, in its own commit, before the feature PR opens.
-      - Run one `decision-log-rollup` pass first; approved patterns in `openspec/project-patterns.md` land in the archive commit.
+      - Run one `decision-log-rollup` pass first. Approved patterns are their own commit of only `openspec/project-patterns.md`. The archive commit does not include that file and refuses while it is dirty.
       - Nothing outside `openspec/` may change after the final review that the archive relies on.
       - For PR feedback, run `python3 scripts/openspec_archive.py unarchive <change>` before any fix.
       - Do not resolve specification conflicts automatically.

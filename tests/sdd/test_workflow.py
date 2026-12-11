@@ -255,6 +255,27 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("Omit design.md", (change_dir / "decision-log.md").read_text())
         self.execute(["openspec", "validate", CHANGE, "--strict"])
 
+    def commit_section_trailers(self, change: str, *task_ids: str) -> None:
+        identity = os.environ.copy()
+        identity.update({
+            "GIT_AUTHOR_NAME": "SDD Test",
+            "GIT_AUTHOR_EMAIL": "sdd@example.test",
+            "GIT_COMMITTER_NAME": "SDD Test",
+            "GIT_COMMITTER_EMAIL": "sdd@example.test",
+        })
+        path = self.repo / "section.txt"
+        path.write_text("section\n", encoding="utf-8")
+        self.execute(["git", "add", path.name])
+        trailers = "\n".join(
+            f"OpenSpec-Task: {change}#{task_id}" for task_id in task_ids
+        )
+        subprocess.run(
+            ["git", "commit", "-qm", f"1. Workflow test evidence\n\n{trailers}"],
+            cwd=self.repo,
+            check=True,
+            env=identity,
+        )
+
     def commit_task_trailer(self, change: str, task_id: str) -> None:
         identity = os.environ.copy()
         identity.update({
@@ -325,6 +346,13 @@ class WorkflowTests(unittest.TestCase):
 
     # openspec: sdd-flow-simplify 1.3
     def test_real_openspec_and_file_only_sdd_lifecycle(self) -> None:
+        contract = (
+            ROOT / ".cursor/skills/openspec-superpowers-sdd/execution-contract.md"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("one commit per completed task", contract)
+        self.assertNotIn("create its trailer commit", contract)
+        self.assertIn("one git commit per `## N` section", contract)
+
         self.initialize_change()
         self.ensure_repository_base()
         self.prepare_implementation(CHANGE)
@@ -347,26 +375,11 @@ class WorkflowTests(unittest.TestCase):
             text=True,
         )
         self.assertNotIn(f"OpenSpec-Task: {CHANGE}#{first_task}", log)
-        missing = self.state_command(
-            "complete-task",
-            CHANGE,
-            "--task",
-            first_task,
-            "--evidence-file",
-            str(
-                self.write_task_artifacts(
-                    first_task, "Spec compliance: PASS\nTask quality: APPROVED\n"
-                )
-            ),
-            success=False,
-        )
-        self.assertIn("complete-task requires task commit", missing.stderr)
         passed_review = self.write_task_artifacts(
             first_task, "Spec compliance: PASS\nTask quality: APPROVED\n"
         )
         self.replace_checkbox_from_latest_instructions("1")
         self.assertEqual(self.task_counts(), (1, 2))
-        self.commit_task_trailer(CHANGE, first_task)
         self.state_command(
             "complete-task",
             CHANGE,
@@ -375,16 +388,29 @@ class WorkflowTests(unittest.TestCase):
             "--evidence-file",
             str(passed_review),
         )
+        log = subprocess.check_output(
+            ["git", "log", "--format=%B", "HEAD"], cwd=self.repo, text=True
+        )
+        self.assertNotIn(f"OpenSpec-Task: {CHANGE}#{first_task}", log)
 
         second_task = "1.2"
         self.state_command("set-task", CHANGE, second_task)
-
         passed_review = self.write_task_artifacts(
             second_task, "Spec compliance: PASS\nTask quality: APPROVED\n"
         )
         self.replace_checkbox_from_latest_instructions("2")
         self.assertEqual(self.task_counts(), (2, 2))
-        self.commit_task_trailer(CHANGE, second_task)
+        missing = self.state_command(
+            "complete-task",
+            CHANGE,
+            "--task",
+            second_task,
+            "--evidence-file",
+            str(passed_review),
+            success=False,
+        )
+        self.assertIn("complete-task requires task commit", missing.stderr)
+        self.commit_section_trailers(CHANGE, first_task, second_task)
         self.state_command(
             "complete-task",
             CHANGE,

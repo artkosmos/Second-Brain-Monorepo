@@ -47,37 +47,55 @@ handoffs, and G1–G4.
 - **THEN** its execution follows the local SDD state and task-review protocol
 
 ### Requirement: Completed tasks have traceable commits
-Each completed tracked task SHALL map to exactly one reachable Git commit whose
-message has `OpenSpec-Task: <change-id>#<task-id>`. A validator SHALL reject
-missing, mismatched, or duplicate mappings before feature-PR validation and
-before G3 in hard mode.
+Each completed `## N` section SHALL map to exactly one reachable Git commit.
+That commit's message SHALL contain `OpenSpec-Task: <change-id>#<task-id>`
+once for every tracked subtask of that section and for no subtask of another
+section. A validator SHALL reject a missing section commit, a commit that
+mixes sections, or a duplicate task id before feature-PR validation and
+before G3 in hard mode. `## Workflow follow-up` SHALL NOT produce a commit.
 
-#### Scenario: One task has one matching commit
-- **WHEN** task `2.1` is complete for change `sample-change`
-- **THEN** one reachable commit contains `OpenSpec-Task: sample-change#2.1`
+#### Scenario: One section has one commit
+- **WHEN** tasks `2.1` and `2.2` of change `sample-change` are complete
+- **THEN** one reachable commit contains both `OpenSpec-Task: sample-change#2.1`
+  and `OpenSpec-Task: sample-change#2.2`
 
 #### Scenario: A completed task has no matching commit
-- **WHEN** a closed task has no matching task trailer
+- **WHEN** a closed section has no commit carrying its task trailers
 - **THEN** task-commit validation fails
 
 #### Scenario: A task trailer is duplicated
 - **WHEN** two reachable commits contain the same change ID and task ID trailer
 - **THEN** task-commit validation fails
 
+#### Scenario: One commit mixes sections
+- **WHEN** one reachable commit contains both `OpenSpec-Task: sample-change#1.1`
+  and `OpenSpec-Task: sample-change#2.1`
+- **THEN** task-commit validation fails
+
 ### Requirement: Hard-mode commits after a clean task review
-A hard-mode task SHALL stay uncommitted in the working tree until its task
-review is clean. After a clean review, the orchestrator SHALL create exactly
-one commit with that task's `OpenSpec-Task` trailer before `complete-task`.
+A hard-mode subtask SHALL stay uncommitted in the working tree until its task
+review is clean. A failed review SHALL NOT commit and SHALL NOT reset.
+`complete-task` for a subtask that does not close its `## N` section SHALL
+NOT require an `OpenSpec-Task` trailer. After a clean review of the section's
+last subtask, the orchestrator SHALL create exactly one commit for that
+section before `complete-task` clears that subtask.
 
 #### Scenario: A hard-mode task review requires changes
 - **WHEN** a task review reports failed or changes-required findings
-- **THEN** no `OpenSpec-Task` commit for that task exists yet, and
+- **THEN** no `OpenSpec-Task` commit for that section exists yet, and
   reimplementation continues on the same working tree after `retry`
 
-#### Scenario: A hard-mode task review passes
-- **WHEN** a task review reports Spec compliance PASS and Task quality APPROVED
-- **THEN** exactly one reachable commit with that task's `OpenSpec-Task`
-  trailer is created before `complete-task` clears the active task
+#### Scenario: An intermediate subtask review passes
+- **WHEN** a subtask review reports Spec compliance PASS and Task quality
+  APPROVED and another subtask of the same `## N` section is still open
+- **THEN** `complete-task` clears the active task and no `OpenSpec-Task`
+  commit for that section exists yet
+
+#### Scenario: The last subtask of a section passes
+- **WHEN** the last subtask of a `## N` section reports Spec compliance PASS
+  and Task quality APPROVED
+- **THEN** exactly one reachable commit carries every `OpenSpec-Task` trailer
+  of that section before `complete-task` clears the active task
 
 ### Requirement: An epic links independent changes
 An epic SHALL be represented by related OpenSpec changes. Each linked change
@@ -114,27 +132,36 @@ report the feature PR as merged.
 - **WHEN** the change is archived and GitHub reports the feature PR as open
 - **THEN** cleanup fails and keeps the local state
 
-### Requirement: Archive includes the pattern rollup
-Every archive SHALL run one `decision-log-rollup` pass before the archive
-command. Patterns the human approves SHALL be written to
-`openspec/project-patterns.md` and SHALL land in the archive commit, not in a
-separate commit.
+### Requirement: Rollup and archive are separate commits
+Every archive SHALL run one `decision-log-rollup` pass after G4 and before the
+archive command. G4 SHALL record `HEAD` before that pass. When the human
+approves patterns, the rollup commit SHALL contain only
+`openspec/project-patterns.md`, with subject `chore(openspec): rollup <change>`
+and body `OpenSpec-Change: <change>`. When the pass finds no candidates, it
+SHALL NOT create a commit. The archive commit SHALL NOT contain
+`openspec/project-patterns.md`. Archive SHALL refuse while that file has
+uncommitted changes. Unarchive SHALL revert only the archive commit and SHALL
+leave the rollup commit in place.
 
 #### Scenario: Rollup finds approved patterns
 - **GIVEN** the rollup proposes a pattern and the human approves it
-- **WHEN** the archive command runs
-- **THEN** the archive commit holds the archived change and the updated
-  `openspec/project-patterns.md`, and leaves other changed files out
+- **WHEN** the rollup commit is created and then the archive command runs
+- **THEN** the rollup commit contains only `openspec/project-patterns.md`, and
+  the archive commit holds the archived change without that file
 
 #### Scenario: Rollup finds nothing
 - **WHEN** the rollup finds no new recurring decision
-- **THEN** the archive commit holds only `openspec/` changes
+- **THEN** there is no rollup commit, and the archive commit holds only
+  `openspec/` changes from the archive
 
-#### Scenario: Unarchive reverts the patterns
-- **WHEN** the unarchive command reverts an archive commit that recorded
-  patterns
-- **THEN** `openspec/project-patterns.md` returns to its content before the
-  archive
+#### Scenario: Patterns are still dirty
+- **WHEN** `openspec/project-patterns.md` has uncommitted changes
+- **THEN** the archive command fails and leaves the change unarchived
+
+#### Scenario: Unarchive leaves the rollup commit
+- **WHEN** the unarchive command reverts an archive commit and an earlier
+  rollup commit recorded patterns
+- **THEN** `openspec/project-patterns.md` stays at the rollup commit's content
 
 ### Requirement: An archive commit can be reverted
 A separate command SHALL revert the newest archive commit of a change with a
