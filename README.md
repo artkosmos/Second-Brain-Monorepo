@@ -125,7 +125,7 @@ Type `/openspec-sdd` to plan or implement an OpenSpec change. Each proposal reco
 | `standard` | Local, low-risk changes | Tasks in order, the checks each task names, one trailer commit per task, one final review before the PR. No `.sdd/` state or gates. |
 | `hard` | Security, migrations, public contracts, destructive or cross-cutting changes | One implementer and one task reviewer per task, local state in `.sdd/`, retries, commit after a clean task review, gates G1–G4. |
 
-Both modes end the final review with an archive commit, before the feature PR opens; the `OpenSpec / Archived` CI job fails while the PR's change is still active. Details: `docs/sdd/workflow.md`. Agent procedures: `.cursor/skills/openspec-superpowers-sdd/execution-contract.md`.
+Both modes end the final review with an archive commit, before the feature PR opens; the `OpenSpec / Archived` CI job fails while the PR's change is still active. To edit an archived change again, including when a PR comes back for rework, run `python3 scripts/openspec_archive.py unarchive <change-id>` first. Details: `docs/sdd/workflow.md`. Agent procedures: `.cursor/skills/openspec-superpowers-sdd/execution-contract.md`.
 
 ### Task progress tracking
 
