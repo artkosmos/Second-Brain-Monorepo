@@ -1,12 +1,15 @@
 # openspec: t03-feature-modules 4.3
 # openspec: t11-api-docker 1.2
+# openspec: t21-async-sqlalchemy 2.1
+# openspec: t21-async-sqlalchemy 4.1
 from pathlib import Path
 from typing import Literal
 
 import pytest
 from alembic.config import Config
-from fastapi.testclient import TestClient
+from sqlalchemy.pool import NullPool
 
+from app.core.db import create_engine_and_session_factory, create_migration_engine
 from app.core.settings import load_settings
 from app.main import create_app, resolve_alembic_ini
 
@@ -14,7 +17,7 @@ type AppEnv = Literal["dev", "staging", "prod"]
 
 
 @pytest.mark.parametrize("app_env", ["dev", "staging", "prod"])
-def test_lifespan_runs_alembic_check_only_in_dev(
+async def test_lifespan_runs_alembic_check_only_in_dev(
     monkeypatch: pytest.MonkeyPatch,
     app_env: AppEnv,
 ) -> None:
@@ -33,13 +36,11 @@ def test_lifespan_runs_alembic_check_only_in_dev(
         settings = load_settings().model_copy(update={"app_env": app_env})
 
     application = create_app(settings)
-    client = TestClient(application)
     try:
-        with client:
+        async with application.router.lifespan_context(application):
             pass
     finally:
-        client.close()
-        application.state.engine.dispose()
+        await application.state.engine.dispose()
 
     if app_env == "dev":
         assert len(calls) == 1
@@ -48,6 +49,26 @@ def test_lifespan_runs_alembic_check_only_in_dev(
         assert Path(config.config_file_name or "") == resolve_alembic_ini()
     else:
         assert calls == []
+
+
+def _migration_runner_source() -> str:
+    return (Path(__file__).resolve().parents[1] / "alembic" / "env.py").read_text(
+        encoding="utf-8"
+    )
+
+
+async def test_online_upgrade_avoids_the_application_pool() -> None:
+    assert "create_migration_engine" in _migration_runner_source()
+    settings = load_settings().model_copy(update={"postgres_sslmode": None})
+    app_engine, _session_factory = create_engine_and_session_factory(settings)
+    migration = create_migration_engine(settings)
+    try:
+        assert isinstance(migration.pool, NullPool)
+        assert not isinstance(app_engine.pool, NullPool)
+        assert migration is not app_engine
+    finally:
+        await app_engine.dispose()
+        await migration.dispose()
 
 
 def test_resolve_alembic_ini_finds_backend_file() -> None:
