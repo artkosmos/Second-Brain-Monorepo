@@ -13,7 +13,7 @@
   `commit()` / `rollback()`. API tests use `TestClient` and pytest-postgresql,
   one database per test. No ORM `relationship()` exists. `create_tables` and
   `delete_tables` have no callers.
-- `docs/sdd/project-patterns.md` has no patterns.
+- `openspec/project-patterns.md` has no patterns.
 - The owner asked for roadmap T2.1 in `standard` mode on branch
   `feat/T2.1-async-sqlalchemy`.
 - Human approval of the plan and `standard` mode: yes, 2026-12-10. The owner
@@ -46,6 +46,13 @@
   exists only in the working tree.
 - `create_tables` and `delete_tables` are removed. Nothing calls them, and
   they take a synchronous engine.
+
+## 2026-12-11 — ADR catalog removed
+
+- **Decision:** The asyncpg driver, the disabled statement cache, the TLS
+  mapping, and the pool of 5 + 5 stay in this log and in `design.md`.
+  `docs/adr/` is not a project record. The owner decided this on 2026-12-11.
+  Checked task 5.2 no longer requires an ADR file.
 
 ## Baseline
 

@@ -25,7 +25,6 @@ STAGES = (
     "verification", "pr_open", "archived",
 )
 GATES = ("g1", "g2", "g3", "g4")
-PATTERNS_FILE = "docs/sdd/project-patterns.md"
 ROLES = (
     "analyst_spec_author", "sdd_orchestrator", "implementer",
     "task_reviewer", "final_reviewer", "human_owner",
@@ -360,6 +359,8 @@ def require_clean_review(content: str, context: str = "review evidence") -> None
 
 
 _TASK_NUMBER = re.compile(r"^(\d+(?:\.\d+)+)\b")
+_SECTION_HEADING = re.compile(r"^## +(\d+)\b")
+_SECTION_TASK = re.compile(r"^- \[([ xX])\] +(\d+(?:\.\d+)+)\b")
 
 
 def task_number(description: str) -> str:
@@ -515,11 +516,64 @@ def require_task_commit_trailers(root: Path, change: str) -> None:
         raise StateError(f"G3 task-commit validation failed: {error}") from error
 
 
+def classify_section_commit(tasks_text: str, task_id: str) -> tuple[str, list[str]]:
+    """Classify a complete-task id against `## N` checkboxes.
+
+    `skip` — the task's section still has an open checkbox.
+    `section` — every checkbox in that section is checked; the id list is
+    the section. `single` — the id is not a subtask of a numbered section.
+    """
+    current: str | None = None
+    sections: dict[str, list[tuple[str, bool]]] = {}
+    for raw in tasks_text.splitlines():
+        line = raw.strip()
+        heading = _SECTION_HEADING.match(line)
+        if heading:
+            current = heading.group(1)
+            sections.setdefault(current, [])
+            continue
+        if line.startswith("## "):
+            current = None
+            continue
+        if current is None:
+            continue
+        task = _SECTION_TASK.match(line)
+        if task is None:
+            continue
+        sections[current].append((task.group(2), task.group(1).lower() == "x"))
+    for items in sections.values():
+        ids = [item_id for item_id, _checked in items]
+        if task_id not in ids:
+            continue
+        if any(not checked for _item_id, checked in items):
+            return ("skip", [])
+        return ("section", ids)
+    return ("single", [])
+
+
 def require_task_trailer(root: Path, change: str, task_id: str) -> None:
-    """Require the task's OpenSpec-Task trailer before complete-task clears state."""
+    """Require a section commit only when this subtask closes `## N`.
+
+    An earlier subtask of an open section needs no trailer. A task that is
+    not a numbered subtask still needs exactly one trailer of its own.
+    """
+    tasks_file = root / "openspec" / "changes" / change / "tasks.md"
+    kind = "single"
+    ids: list[str] = []
+    if tasks_file.is_file():
+        try:
+            text = tasks_file.read_text(encoding="utf-8")
+        except OSError as error:
+            raise StateError(f"cannot read {tasks_file}") from error
+        kind, ids = classify_section_commit(text, task_id)
+    if kind == "skip":
+        return
     validator = load_task_commit_validator()
     try:
-        validator.require_exact_task_trailer(root, change, task_id)
+        if kind == "section":
+            validator.require_trailers(root, change, ids)
+        else:
+            validator.require_exact_task_trailer(root, change, task_id)
     except validator.TaskCommitError as error:
         raise StateError(f"complete-task requires task commit: {error}") from error
 
@@ -870,11 +924,11 @@ def require_archive_ready(root: Path, change: str) -> tuple[Path, dict[str, Any]
         raise StateError("fresh G4 with a recorded commit must pass before archive")
     outside = [
         item for item in changed_paths(root, g4["head_sha"])
-        if not item.startswith("openspec/") and item != PATTERNS_FILE
+        if not item.startswith("openspec/")
     ]
     if outside:
         raise StateError(
-            f"files outside openspec/ and {PATTERNS_FILE} changed since G4: "
+            "files outside openspec/ changed since G4: "
             + ", ".join(sorted(set(outside)))
         )
     return path, state

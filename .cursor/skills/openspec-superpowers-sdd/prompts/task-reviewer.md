@@ -22,7 +22,7 @@ task-scoped gate, not a merge review.
   brief's requirement and scenarios.
 - Task quality: correctness, error handling, tests that verify behavior,
   structure, and the `openspec:` markers.
-- Read docs/sdd/project-patterns.md and check the diff against it. Breaking
+- Read openspec/project-patterns.md and check the diff against it. Breaking
   a pattern is an Important finding unless `proposal.md` or `decision-log.md`
   of the change records an approved departure.
 - Severity: Critical breaks behavior or security. Important means the task

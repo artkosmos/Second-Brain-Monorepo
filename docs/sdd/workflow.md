@@ -36,10 +36,11 @@ The mode comes from the approved proposal. Changing it means replanning.
 | `standard` | Localized, low-risk work | The agent works through tasks in order | One final review |
 | `hard` | Auth, security, migrations, public contracts, destructive or cross-cutting work | One implementer and one task reviewer per task, local state, retries, G1–G4 | Task reviews plus one final review (G4) |
 
-Both modes: one commit per completed task with
-`OpenSpec-Task: <change-id>#<task-id>`, `openspec:` code markers, a final
-review with scenario coverage that ends in an archive commit, and a human yes
-before every push and PR.
+Both modes: one git commit per `## N` section, with one
+`OpenSpec-Task: <change-id>#<task-id>` line per subtask of that section,
+`openspec:` code markers, a final review with scenario coverage, then a rollup
+commit when patterns change and an archive commit, and a human yes before
+every push and PR.
 
 ## Lifecycle (hard mode)
 
@@ -57,8 +58,8 @@ a status, not a stage.
 |---|---|---|
 | G1 | discovery or planning | `openspec validate <change> --strict` passed |
 | G2 | planning | Explicit human approval of the plan and the mode |
-| G3 | implementation | OpenSpec reports the change complete; `progress.md` has one clean entry per task; every completed task has one trailer commit |
-| G4 | verification | `final-review.md` with clean verdicts, zero Critical and Important blockers, passing verification, and `Scenario coverage: COMPLETE`; records the reviewed commit |
+| G3 | implementation | OpenSpec reports the change complete; `progress.md` has one clean entry per task; each `## N` section has one commit carrying its task trailers |
+| G4 | verification | `final-review.md` with clean verdicts, zero Critical and Important blockers, passing verification, and `Scenario coverage: COMPLETE`; records `HEAD` before rollup |
 
 Starting an implementation task resets G3 and G4. Starting a verification task
 resets G4. Moving back to implementation resets both. A reset gate passes
@@ -72,8 +73,10 @@ again only on fresh evidence.
 3. A failed review records `retry` and goes back to a fresh implementer on the
    same working tree. After `max_review_retries` failures (default 2) the state
    blocks and waits for the human.
-4. A clean review leads to the checkbox, one trailer commit, a ledger entry,
-   and `complete-task`. The next task starts at once, in the same turn.
+4. A clean review leads to the checkbox and a ledger entry. `complete-task`
+   of a subtask that leaves the section open does not require a trailer. The
+   last subtask of `## N` gets one commit for that section, then
+   `complete-task`. The next task starts at once, in the same turn.
 
 ## Reviews and scenario coverage
 
@@ -83,24 +86,27 @@ automated test or a manual check with its result. A missing mapping blocks G4.
 
 ## PR, archive, and cleanup
 
-1. A clean final review ends with the archive commit
-   `chore(openspec): archive <change-id>`. Before it, one `decision-log-rollup`
-   pass moves recurring decisions into `docs/sdd/project-patterns.md` after
-   human approval; the agent asks only when the pass finds candidates. The
-   archive then applies the delta specs to `openspec/specs/`, moves the change
-   to `openspec/changes/archive/`, and commits both together with the
-   patterns file. It is refused if anything else changed since the reviewed
-   commit, so the final review still covers the merged code. Planning, every
-   implementer, and every reviewer read the patterns file; departing from a
-   pattern needs the human's approval in the decision log.
+1. A clean final review records `HEAD`, then one `decision-log-rollup` pass.
+   The agent asks only when the pass finds candidates. No candidates: no
+   commit. Approved patterns go into `openspec/project-patterns.md` and that
+   pass commits only that file, `chore(openspec): rollup <change-id>`. The
+   archive commit is next: `chore(openspec): archive <change-id>`. It applies
+   the delta specs to `openspec/specs/` and moves the change to
+   `openspec/changes/archive/`. It does not include the patterns file, and it
+   refuses while that file is still dirty. It also refuses if anything outside
+   `openspec/` changed since the reviewed commit, so the final review still
+   covers the merged code. Planning, every implementer, and every reviewer
+   read the patterns file; departing from a pattern needs the human's approval
+   in the decision log.
 2. The agent asks whether to push and open the feature PR. The PR body
    carries `OpenSpec-Change: <change-id>` once (`none` for work without a
    change). Title and body are in English. The reviewer sees the code and the
    updated specs in one diff, and anyone may merge.
 3. PR feedback starts with
    `python3 scripts/openspec_archive.py unarchive <change-id>`, which reverts
-   the archive commit, patterns included. Hard mode then needs fresh G3 and
-   G4; both modes end with a new rollup and archive commit.
+   only the archive commit and leaves the rollup commit in place. Hard mode
+   then needs fresh G3 and G4; both modes end with a new rollup, when there
+   is one, and a new archive commit.
 4. After the merge, `cleanup` deletes the local state. If a PR was merged
    with its change still active, an archive-only PR from `main` fixes it.
 
@@ -132,8 +138,10 @@ behavior, not the decisions.
 The **Quality gates** workflow runs on pull requests and manual dispatch:
 
 - `openspec validate --all --strict`
-- `python3 scripts/validate_task_commits.py validate-active --base origin/<base>`:
-  trailers for active changes and for changes the branch archived
+- `python3 scripts/validate_task_commits.py validate-active --no-section-commit --base origin/<base>`:
+  missing, duplicate, and mixed-section trailers for active changes and for
+  changes the branch archived. A section split across commits does not fail
+  this pull-request check. The agent gate still requires one commit per `## N`.
 - `python3 -m unittest discover -s tests/sdd`
 - backend `ruff` and `mypy`, frontend lint
 

@@ -113,10 +113,8 @@ only in the working tree, measure `HEAD /` beside five parallel sleeps, write
 the numbers into `decision-log.md`, and delete the route before the commit.
 The shipped app answers `GET /debug/slow` with 404.
 
-### ADR
-
-`docs/adr/0001-async-sqlalchemy.md` records the driver, the cache disable, the
-TLS mapping, and the pool of 5 + 5. No ADR directory exists yet.
+The decision log records the driver, the cache disable, the TLS mapping, and
+the pool of 5 + 5. There is no ADR file.
 
 ## Risks / Trade-offs
 

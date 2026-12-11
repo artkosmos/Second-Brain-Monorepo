@@ -47,37 +47,68 @@ handoffs, and G1–G4.
 - **THEN** its execution follows the local SDD state and task-review protocol
 
 ### Requirement: Completed tasks have traceable commits
-Each completed tracked task SHALL map to exactly one reachable Git commit whose
-message has `OpenSpec-Task: <change-id>#<task-id>`. A validator SHALL reject
-missing, mismatched, or duplicate mappings before feature-PR validation and
-before G3 in hard mode.
+Each completed `## N` section SHALL map to exactly one reachable Git commit
+when the agent closes that section. That commit SHALL contain
+`OpenSpec-Task: <change-id>#<task-id>` once for every subtask of that section
+and for none of another section. The agent gate SHALL reject a missing section
+commit, a mixed-section commit, or a duplicate task id before G3 in hard mode.
+`## Workflow follow-up` SHALL NOT produce a commit.
 
-#### Scenario: One task has one matching commit
-- **WHEN** task `2.1` is complete for change `sample-change`
-- **THEN** one reachable commit contains `OpenSpec-Task: sample-change#2.1`
+#### Scenario: One section has one commit
+- **WHEN** tasks `2.1` and `2.2` of change `sample-change` are complete
+- **THEN** one reachable commit contains both `OpenSpec-Task: sample-change#2.1`
+  and `OpenSpec-Task: sample-change#2.2`
 
 #### Scenario: A completed task has no matching commit
-- **WHEN** a closed task has no matching task trailer
+- **WHEN** a closed section has no commit carrying its task trailers
 - **THEN** task-commit validation fails
 
 #### Scenario: A task trailer is duplicated
 - **WHEN** two reachable commits contain the same change ID and task ID trailer
 - **THEN** task-commit validation fails
 
+#### Scenario: One commit mixes sections
+- **WHEN** one reachable commit contains both `OpenSpec-Task: sample-change#1.1`
+  and `OpenSpec-Task: sample-change#2.1`
+- **THEN** task-commit validation fails
+
+### Requirement: Feature-PR validation ignores a split section
+Feature-PR validation SHALL reject a missing trailer, a mixed-section commit,
+or a duplicate task id. It SHALL NOT reject a section whose closed tasks span
+more than one commit.
+
+#### Scenario: Feature-PR validation allows an extra commit
+- **WHEN** closed tasks `1.1` and `1.2` each have their own reachable commit
+- **THEN** feature-PR validation does not fail for that split
+
+#### Scenario: Feature-PR validation still rejects a missing trailer
+- **WHEN** a completed task has no reachable `OpenSpec-Task` trailer
+- **THEN** feature-PR validation fails
+
 ### Requirement: Hard-mode commits after a clean task review
-A hard-mode task SHALL stay uncommitted in the working tree until its task
-review is clean. After a clean review, the orchestrator SHALL create exactly
-one commit with that task's `OpenSpec-Task` trailer before `complete-task`.
+A hard-mode subtask SHALL stay uncommitted in the working tree until its task
+review is clean. A failed review SHALL NOT commit and SHALL NOT reset.
+`complete-task` for a subtask that does not close its `## N` section SHALL
+NOT require an `OpenSpec-Task` trailer. After a clean review of the section's
+last subtask, the orchestrator SHALL create exactly one commit for that
+section before `complete-task` clears that subtask.
 
 #### Scenario: A hard-mode task review requires changes
 - **WHEN** a task review reports failed or changes-required findings
-- **THEN** no `OpenSpec-Task` commit for that task exists yet, and
+- **THEN** no `OpenSpec-Task` commit for that section exists yet, and
   reimplementation continues on the same working tree after `retry`
 
-#### Scenario: A hard-mode task review passes
-- **WHEN** a task review reports Spec compliance PASS and Task quality APPROVED
-- **THEN** exactly one reachable commit with that task's `OpenSpec-Task`
-  trailer is created before `complete-task` clears the active task
+#### Scenario: An intermediate subtask review passes
+- **WHEN** a subtask review reports Spec compliance PASS and Task quality
+  APPROVED and another subtask of the same `## N` section is still open
+- **THEN** `complete-task` clears the active task and no `OpenSpec-Task`
+  commit for that section exists yet
+
+#### Scenario: The last subtask of a section passes
+- **WHEN** the last subtask of a `## N` section reports Spec compliance PASS
+  and Task quality APPROVED
+- **THEN** exactly one reachable commit carries every `OpenSpec-Task` trailer
+  of that section before `complete-task` clears the active task
 
 ### Requirement: An epic links independent changes
 An epic SHALL be represented by related OpenSpec changes. Each linked change
@@ -91,11 +122,10 @@ its own tasks, feature PR, and archive lifecycle.
 ### Requirement: A change is archived inside its feature PR
 A change SHALL be archived as the closing step of a clean final review, in its
 own commit on the feature branch, before the feature PR opens. The archive
-commit SHALL change only `openspec/` and `docs/sdd/project-patterns.md`; in
-hard mode, nothing else SHALL differ from the commit recorded when G4 passed.
-Hard mode
-SHALL enter `pr_open` only from `archived`. After the merge, local state
-cleanup SHALL require GitHub to report the feature PR as merged.
+commit SHALL change only `openspec/`; in hard mode, nothing else SHALL differ
+from the commit recorded when G4 passed. Hard mode SHALL enter `pr_open` only
+from `archived`. After the merge, local state cleanup SHALL require GitHub to
+report the feature PR as merged.
 
 #### Scenario: Archive after G4 touches only OpenSpec files
 - **WHEN** G4 passed on commit `A` and the branch since `A` changes only
@@ -104,8 +134,7 @@ cleanup SHALL require GitHub to report the feature PR as merged.
   `OpenSpec-Change: <change-id>` on the current branch
 
 #### Scenario: Code changed after G4
-- **WHEN** a file outside `openspec/` and `docs/sdd/project-patterns.md`
-  changed since the G4 commit
+- **WHEN** a file outside `openspec/` changed since the G4 commit
 - **THEN** the archive command fails and leaves the change unarchived
 
 #### Scenario: PR before archive
@@ -116,27 +145,38 @@ cleanup SHALL require GitHub to report the feature PR as merged.
 - **WHEN** the change is archived and GitHub reports the feature PR as open
 - **THEN** cleanup fails and keeps the local state
 
-### Requirement: Archive includes the pattern rollup
-Every archive SHALL run one `decision-log-rollup` pass before the archive
-command. Patterns the human approves SHALL be written to
-`docs/sdd/project-patterns.md` and SHALL land in the archive commit, not in a
-separate commit.
+### Requirement: Rollup commits patterns before archive
+Every archive SHALL run one `decision-log-rollup` pass after G4 and before the
+archive command. G4 SHALL record `HEAD` before that pass. When the human
+approves patterns, that pass SHALL commit only `openspec/project-patterns.md`,
+with subject `chore(openspec): rollup <change>` and body
+`OpenSpec-Change: <change>`. When the pass finds no candidates, it SHALL NOT
+create a commit.
 
 #### Scenario: Rollup finds approved patterns
 - **GIVEN** the rollup proposes a pattern and the human approves it
-- **WHEN** the archive command runs
-- **THEN** the archive commit holds the archived change and the updated
-  `docs/sdd/project-patterns.md`, and leaves other changed files out
+- **WHEN** the rollup commit is created and then the archive command runs
+- **THEN** the rollup commit contains only `openspec/project-patterns.md`, and
+  the archive commit holds the archived change without that file
 
 #### Scenario: Rollup finds nothing
 - **WHEN** the rollup finds no new recurring decision
-- **THEN** the archive commit holds only `openspec/` changes
+- **THEN** there is no rollup commit, and the archive commit holds only
+  `openspec/` changes from the archive
 
-#### Scenario: Unarchive reverts the patterns
-- **WHEN** the unarchive command reverts an archive commit that recorded
-  patterns
-- **THEN** `docs/sdd/project-patterns.md` returns to its content before the
-  archive
+### Requirement: Archive leaves the rollup commit alone
+The archive commit SHALL NOT contain `openspec/project-patterns.md`. Archive
+SHALL refuse while that file has uncommitted changes. Unarchive SHALL revert
+only the archive commit and SHALL leave the rollup commit in place.
+
+#### Scenario: Patterns are still dirty
+- **WHEN** `openspec/project-patterns.md` has uncommitted changes
+- **THEN** the archive command fails and leaves the change unarchived
+
+#### Scenario: Unarchive leaves the rollup commit
+- **WHEN** the unarchive command reverts an archive commit and an earlier
+  rollup commit recorded patterns
+- **THEN** `openspec/project-patterns.md` stays at the rollup commit's content
 
 ### Requirement: An archive commit can be reverted
 A separate command SHALL revert the newest archive commit of a change with a
@@ -211,7 +251,7 @@ reading completed task IDs from the archived `tasks.md`.
 - **THEN** PR task-commit validation fails
 
 ### Requirement: Recorded project patterns constrain new work
-Planning SHALL read `docs/sdd/project-patterns.md` before it writes the
+Planning SHALL read `openspec/project-patterns.md` before it writes the
 proposal and specs, and SHALL NOT re-decide a recorded pattern without the
 human's approval recorded in the decision log. The implementer, the task
 reviewer, and the final reviewer SHALL read the same file. A task that cannot
@@ -219,7 +259,7 @@ follow a pattern SHALL stop, and a review SHALL treat an unapproved departure
 as an Important finding.
 
 #### Scenario: Planning meets an existing pattern
-- **GIVEN** `docs/sdd/project-patterns.md` records a rule that covers the
+- **GIVEN** `openspec/project-patterns.md` records a rule that covers the
   new change
 - **WHEN** the agent writes the proposal and delta specs
 - **THEN** the artifacts follow the rule, or the proposal names the pattern in
@@ -235,3 +275,18 @@ as an Important finding.
   the change's proposal or decision log
 - **WHEN** the task reviewer or the final reviewer checks the diff
 - **THEN** the review reports an Important finding and is not clean
+
+### Requirement: One-off architecture choices stay in the change
+Planning and implementation SHALL record a one-off architecture choice in that
+change's decision log and design. They SHALL NOT create a file under
+`docs/adr/`.
+
+#### Scenario: An architecture choice is recorded
+- **WHEN** planning records why a driver, pool, or similar constraint was chosen
+- **THEN** the change's decision log and design hold that choice and no file is
+  created under `docs/adr/`
+
+#### Scenario: An ADR path is proposed
+- **WHEN** a task or design names a new file under `docs/adr/`
+- **THEN** the change does not add that file and keeps the choice in the
+  decision log and design

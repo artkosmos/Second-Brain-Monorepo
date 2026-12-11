@@ -20,7 +20,8 @@ event loop, so one slow query stalls every other request, including liveness.
   pytest-asyncio. Keep one fresh database per test.
 - Prove a `pg_sleep` on one session does not delay an independent query, record
   the before/after timings, and ship no debug route.
-- Add an ADR for the driver and the pool size.
+- Record the driver, the cache disable, the TLS mapping, and the pool of 5 + 5
+  in this change's decision log.
 
 No HTTP path, status code, or response body changes. No schema revision.
 
@@ -45,7 +46,6 @@ No HTTP path, status code, or response body changes. No schema revision.
 - Dependencies: add `asyncpg` and `pytest-asyncio`. Keep `psycopg`, because
   pytest-postgresql still loads schema through it.
 - `backend/uv.lock` updates with those packages.
-- New doc: `docs/adr/0001-async-sqlalchemy.md`.
 - Frontend, OpenAPI shapes, and Render/Supabase env names stay as they are.
 - Parent task: roadmap T2.1. Depends on archived `t03-feature-modules`. Prod
   already uses Supavisor transaction mode (roadmap T1.2).

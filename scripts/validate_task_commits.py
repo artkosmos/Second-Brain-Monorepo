@@ -15,6 +15,7 @@ from typing import Any
 # openspec: add-execution-modes-and-task-commits 2.3
 TRAILER = re.compile(r"^OpenSpec-Task:\s*([^# \t]+)#([^ \t]+)\s*$")
 _TASK_NUMBER = re.compile(r"^(\d+(?:\.\d+)+)\b")
+_SECTION = re.compile(r"^(\d+)\.")
 CHECKED_TASK = re.compile(r"(?m)^\s*- \[[xX]\] (\d+(?:\.\d+)+)\b")
 ARCHIVE_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}-")
 
@@ -94,16 +95,34 @@ def commit_bodies(root: Path) -> list[str]:
     return bodies
 
 
-def trailer_counts(bodies: list[str], change: str) -> dict[str, int]:
-    counts: dict[str, int] = {}
+def section_of(task_id: str) -> str | None:
+    """Return the `## N` number for a `N.M` task id."""
+    match = _SECTION.match(task_id)
+    if match is None:
+        return None
+    return match.group(1)
+
+
+def trailers_by_commit(bodies: list[str], change: str) -> list[list[str]]:
+    """Task ids for `change` in each reachable commit, newest first."""
+    grouped: list[list[str]] = []
     for body in bodies:
+        ids: list[str] = []
         for line in body.splitlines():
             match = TRAILER.fullmatch(line)
             if match is None:
                 continue
             trailer_change, task_id = match.groups()
-            if trailer_change != change:
-                continue
+            if trailer_change == change:
+                ids.append(task_id)
+        grouped.append(ids)
+    return grouped
+
+
+def trailer_counts(bodies: list[str], change: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for ids in trailers_by_commit(bodies, change):
+        for task_id in ids:
             counts[task_id] = counts.get(task_id, 0) + 1
     return counts
 
@@ -123,7 +142,9 @@ def require_exact_task_trailer(root: Path, change: str, task_id: str) -> None:
     )
 
 
-def validate_change(root: Path, change: str) -> None:
+def validate_change(
+    root: Path, change: str, *, section_commit: bool = True
+) -> None:
     """Validate task-commit trailers for one change against reachable history."""
     result = run_openspec(["instructions", "apply", "--change", change, "--json"], root)
     if result.returncode:
@@ -131,14 +152,37 @@ def validate_change(root: Path, change: str) -> None:
         suffix = f": {detail}" if detail else ""
         raise TaskCommitError(f"openspec apply failed{suffix}")
 
-    require_trailers(root, change, completed_task_ids(parse_apply_tasks(result.stdout)))
+    require_trailers(
+        root,
+        change,
+        completed_task_ids(parse_apply_tasks(result.stdout)),
+        section_commit=section_commit,
+    )
 
 
-def require_trailers(root: Path, change: str, expected: list[str]) -> None:
+def require_trailers(
+    root: Path, change: str, expected: list[str], *, section_commit: bool = True
+) -> None:
+    """Require each expected id once. The agent also requires one commit per section."""
     if not expected:
         return
 
-    counts = trailer_counts(commit_bodies(root), change)
+    grouped = trailers_by_commit(commit_bodies(root), change)
+    for ids in grouped:
+        sections: set[str] = set()
+        for task_id in ids:
+            section = section_of(task_id)
+            if section is not None:
+                sections.add(section)
+        if len(sections) > 1:
+            raise TaskCommitError(
+                "commit mixes OpenSpec sections " + " and ".join(sorted(sections))
+            )
+
+    counts: dict[str, int] = {}
+    for ids in grouped:
+        for task_id in ids:
+            counts[task_id] = counts.get(task_id, 0) + 1
     for task_id in expected:
         seen = counts.get(task_id, 0)
         if seen == 1:
@@ -150,6 +194,23 @@ def require_trailers(root: Path, change: str, expected: list[str]) -> None:
         raise TaskCommitError(
             f"duplicate OpenSpec-Task trailer for completed task {task_id}"
         )
+
+    if not section_commit:
+        return
+    by_section: dict[str, list[str]] = {}
+    for task_id in expected:
+        section = section_of(task_id)
+        if section is None:
+            continue
+        by_section.setdefault(section, []).append(task_id)
+    for section, ids in by_section.items():
+        holders = [
+            commit_ids
+            for commit_ids in grouped
+            if any(task_id in commit_ids for task_id in ids)
+        ]
+        if len(holders) != 1:
+            raise TaskCommitError(f"section {section} tasks must share one commit")
 
 
 def list_changes(payload: Any) -> list[dict[str, Any]]:
@@ -217,14 +278,27 @@ def checked_task_ids(tasks_file: Path) -> list[str]:
     return CHECKED_TASK.findall(text)
 
 
-def validate_active_changes(root: Path, base: str | None = None) -> None:
-    """Validate active changes, plus changes the branch archived since base."""
+def validate_active_changes(
+    root: Path, base: str | None = None, *, section_commit: bool = True
+) -> None:
+    """Validate active changes, plus changes the branch archived since base.
+
+    `section_commit` is the agent rule that every closed task of a `## N`
+    section shares one commit. CI passes false so a later human commit does
+    not fail the pull request. Missing, duplicate, and mixed-section trailers
+    still fail.
+    """
     for change in active_change_names(root):
-        validate_change(root, change)
+        validate_change(root, change, section_commit=section_commit)
     if not base:
         return
     for change, directory in sorted(archived_changes(root, base).items()):
-        require_trailers(root, change, checked_task_ids(directory / "tasks.md"))
+        require_trailers(
+            root,
+            change,
+            checked_task_ids(directory / "tasks.md"),
+            section_commit=section_commit,
+        )
 
 
 def repo_root() -> Path:
@@ -260,6 +334,14 @@ def main(argv: list[str] | None = None) -> int:
             "defaults to origin/$GITHUB_BASE_REF when set"
         ),
     )
+    active.add_argument(
+        "--no-section-commit",
+        action="store_true",
+        help=(
+            "do not fail when one section's tasks span more than one commit; "
+            "CI uses this, the agent gate does not"
+        ),
+    )
     args = parser.parse_args(argv)
     try:
         root = repo_root()
@@ -268,7 +350,9 @@ def main(argv: list[str] | None = None) -> int:
         else:
             base_ref = os.environ.get("GITHUB_BASE_REF")
             base = args.base or (f"origin/{base_ref}" if base_ref else None)
-            validate_active_changes(root, base)
+            validate_active_changes(
+                root, base, section_commit=not args.no_section_commit
+            )
     except TaskCommitError as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

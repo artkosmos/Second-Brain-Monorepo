@@ -193,8 +193,23 @@ class TaskCommitValidatorTests(unittest.TestCase):
         with self.mock_apply(tasks):
             self.validate()
 
-    def test_multiple_completed_tasks_with_one_trailer_each_pass(self) -> None:
-        # openspec: add-execution-modes-and-task-commits 2.2
+    def test_one_section_commit_carries_several_ids(self) -> None:
+        self.seed_repo()
+        path = self.repo / "section.txt"
+        path.write_text("section\n", encoding="utf-8")
+        subprocess.run(["git", "add", path.name], cwd=self.repo, check=True)
+        self.git_commit(
+            "2. Example",
+            f"OpenSpec-Task: {CHANGE}#2.1\nOpenSpec-Task: {CHANGE}#2.2",
+        )
+        tasks = [
+            self.task_row("2.1", done=True),
+            self.task_row("2.2", done=True),
+        ]
+        with self.mock_apply(tasks):
+            self.validate()
+
+    def test_section_split_across_commits_fails(self) -> None:
         self.seed_repo()
         for task_id in ("2.1", "2.2"):
             path = self.repo / f"task-{task_id}.txt"
@@ -208,7 +223,33 @@ class TaskCommitValidatorTests(unittest.TestCase):
             self.task_row("2.1", done=True),
             self.task_row("2.2", done=True),
         ]
-        with self.mock_apply(tasks):
+        with (
+            self.mock_apply(tasks),
+            self.assertRaisesRegex(
+                self.validator.TaskCommitError, "section 2 tasks must share one commit"
+            ),
+        ):
+            self.validate()
+
+    def test_mixed_sections_in_one_commit_fail(self) -> None:
+        self.seed_repo()
+        path = self.repo / "mixed.txt"
+        path.write_text("mixed\n", encoding="utf-8")
+        subprocess.run(["git", "add", path.name], cwd=self.repo, check=True)
+        self.git_commit(
+            "mixed sections",
+            f"OpenSpec-Task: {CHANGE}#1.1\nOpenSpec-Task: {CHANGE}#2.1",
+        )
+        tasks = [
+            self.task_row("1.1", done=True),
+            self.task_row("2.1", done=True),
+        ]
+        with (
+            self.mock_apply(tasks),
+            self.assertRaisesRegex(
+                self.validator.TaskCommitError, "mixes OpenSpec sections 1 and 2"
+            ),
+        ):
             self.validate()
 
     def test_duplicate_matching_trailers_fail(self) -> None:
@@ -232,11 +273,14 @@ class TaskCommitValidatorTests(unittest.TestCase):
     def archive_on_branch(self, trailer_tasks: tuple[str, ...]) -> None:
         self.seed_repo()
         subprocess.run(["git", "switch", "-qc", "feature"], cwd=self.repo, check=True)
-        for task_id in trailer_tasks:
-            path = self.repo / f"task-{task_id}.txt"
-            path.write_text(f"{task_id}\n", encoding="utf-8")
+        if trailer_tasks:
+            path = self.repo / "section.txt"
+            path.write_text("section\n", encoding="utf-8")
             subprocess.run(["git", "add", path.name], cwd=self.repo, check=True)
-            self.git_commit(f"feat: {task_id}", f"OpenSpec-Task: {CHANGE}#{task_id}")
+            trailers = "\n".join(
+                f"OpenSpec-Task: {CHANGE}#{task_id}" for task_id in trailer_tasks
+            )
+            self.git_commit("1. Section", trailers)
         archived = self.repo / "openspec" / "changes" / "archive" / f"2026-12-10-{CHANGE}"
         archived.mkdir(parents=True)
         (archived / "tasks.md").write_text(
@@ -265,6 +309,44 @@ class TaskCommitValidatorTests(unittest.TestCase):
             self.validator.validate_active_changes(self.repo, "main")
         with self.no_active_changes():
             self.validator.validate_active_changes(self.repo, None)
+        with (
+            self.no_active_changes(),
+            self.assertRaisesRegex(self.validator.TaskCommitError, "1.2"),
+        ):
+            self.validator.validate_active_changes(
+                self.repo, "main", section_commit=False
+            )
+
+    def test_ci_allows_a_section_split_across_commits(self) -> None:
+        self.seed_repo()
+        subprocess.run(["git", "switch", "-qc", "feature"], cwd=self.repo, check=True)
+        for task_id in ("1.1", "1.2"):
+            path = self.repo / f"task-{task_id}.txt"
+            path.write_text(f"{task_id}\n", encoding="utf-8")
+            subprocess.run(["git", "add", path.name], cwd=self.repo, check=True)
+            self.git_commit(
+                f"feat: complete {task_id}",
+                f"OpenSpec-Task: {CHANGE}#{task_id}",
+            )
+        archived = self.repo / "openspec" / "changes" / "archive" / f"2026-12-10-{CHANGE}"
+        archived.mkdir(parents=True)
+        (archived / "tasks.md").write_text(
+            "# Tasks\n\n## 1. Section\n\n- [x] 1.1 First\n- [x] 1.2 Second\n",
+            encoding="utf-8",
+        )
+        subprocess.run(["git", "add", "openspec"], cwd=self.repo, check=True)
+        self.git_commit(f"chore(openspec): archive {CHANGE}", f"OpenSpec-Change: {CHANGE}")
+        with self.no_active_changes():
+            self.validator.validate_active_changes(
+                self.repo, "main", section_commit=False
+            )
+        with (
+            self.no_active_changes(),
+            self.assertRaisesRegex(
+                self.validator.TaskCommitError, "section 1 tasks must share one commit"
+            ),
+        ):
+            self.validator.validate_active_changes(self.repo, "main")
 
 
 class TaskCommitValidatorIntegrationTests(unittest.TestCase):
@@ -290,7 +372,7 @@ class TaskCommitValidatorIntegrationTests(unittest.TestCase):
         ), mock.patch.dict(os.environ, {"GITHUB_BASE_REF": ""}):
             exit_code = self.validator.main(["validate-active"])
         self.assertEqual(exit_code, 0)
-        active_mock.assert_called_once_with(ROOT, None)
+        active_mock.assert_called_once_with(ROOT, None, section_commit=True)
 
     def test_cli_validate_active_uses_explicit_or_ci_base(self) -> None:
         # openspec: sdd-flow-simplify 1.2
@@ -304,7 +386,21 @@ class TaskCommitValidatorIntegrationTests(unittest.TestCase):
                 self.validator, "repo_root", return_value=ROOT
             ), mock.patch.dict(os.environ, environment):
                 self.assertEqual(self.validator.main(argv), 0)
-            active_mock.assert_called_once_with(ROOT, expected)
+            active_mock.assert_called_once_with(ROOT, expected, section_commit=True)
+
+    def test_cli_validate_active_can_skip_section_commit(self) -> None:
+        with mock.patch.object(
+            self.validator, "validate_active_changes"
+        ) as active_mock, mock.patch.object(
+            self.validator, "repo_root", return_value=ROOT
+        ):
+            exit_code = self.validator.main(
+                ["validate-active", "--no-section-commit", "--base", "origin/main"]
+            )
+        self.assertEqual(exit_code, 0)
+        active_mock.assert_called_once_with(
+            ROOT, "origin/main", section_commit=False
+        )
 
     def test_cli_validate_single_change(self) -> None:
         # openspec: add-execution-modes-and-task-commits 2.3
