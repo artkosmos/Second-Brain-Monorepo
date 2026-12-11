@@ -25,7 +25,6 @@ STAGES = (
     "verification", "pr_open", "archived",
 )
 GATES = ("g1", "g2", "g3", "g4")
-PATTERNS_FILE = "docs/sdd/project-patterns.md"
 ROLES = (
     "analyst_spec_author", "sdd_orchestrator", "implementer",
     "task_reviewer", "final_reviewer", "human_owner",
@@ -870,11 +869,11 @@ def require_archive_ready(root: Path, change: str) -> tuple[Path, dict[str, Any]
         raise StateError("fresh G4 with a recorded commit must pass before archive")
     outside = [
         item for item in changed_paths(root, g4["head_sha"])
-        if not item.startswith("openspec/") and item != PATTERNS_FILE
+        if not item.startswith("openspec/")
     ]
     if outside:
         raise StateError(
-            f"files outside openspec/ and {PATTERNS_FILE} changed since G4: "
+            "files outside openspec/ changed since G4: "
             + ", ".join(sorted(set(outside)))
         )
     return path, state

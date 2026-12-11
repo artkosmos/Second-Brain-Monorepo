@@ -14,7 +14,7 @@ Work in: [REPO_ROOT].
 ## Rules
 - Implement exactly the task. Do not absorb new scope, relax the spec, or
   resolve a spec conflict. Report it instead.
-- Read [REPO_ROOT]/docs/sdd/project-patterns.md before you change code.
+- Read [REPO_ROOT]/openspec/project-patterns.md before you change code.
   Follow every pattern when choosing tools, libraries, and constraints. If
   the task cannot follow one, stop and report BLOCKED with the pattern name.
 - Do not run `git commit`, `git reset`, `git stash`, or change branches. Leave

@@ -328,19 +328,26 @@ class ArchiveCommitTests(unittest.TestCase):
         self.assertIn("app.py", self.git("status", "--porcelain"))
 
     def test_archive_commit_includes_approved_patterns(self) -> None:
-        patterns = self.root / "docs" / "sdd" / "project-patterns.md"
-        patterns.parent.mkdir(parents=True)
+        patterns = self.root / "openspec" / "project-patterns.md"
         patterns.write_text("# Project patterns\n", encoding="utf-8")
-        self.git("add", "docs")
+        self.git("add", "openspec/project-patterns.md")
         self.git("commit", "-qm", "patterns file")
         patterns.write_text("# Project patterns\n\n- New rule.\n", encoding="utf-8")
+        stale = self.root / "docs" / "sdd" / "project-patterns.md"
+        stale.parent.mkdir(parents=True)
+        stale.write_text("# old\n", encoding="utf-8")
+        self.git("add", "docs")
+        self.git("commit", "-qm", "old patterns home")
+        stale.write_text("# old\n\n- should not archive\n", encoding="utf-8")
         (self.root / "app.py").write_text("x = 1\n", encoding="utf-8")
         self.commit_archive()
         files = self.git("show", "--name-only", "--format=", "HEAD").splitlines()
-        self.assertIn("docs/sdd/project-patterns.md", files)
+        self.assertIn("openspec/project-patterns.md", files)
+        self.assertNotIn("docs/sdd/project-patterns.md", files)
         self.assertNotIn("app.py", files)
         ARCHIVE.unarchive_change(self.root, "demo-change")
         self.assertEqual(patterns.read_text(encoding="utf-8"), "# Project patterns\n")
+        self.assertIn("should not archive", stale.read_text(encoding="utf-8"))
 
     def test_archive_without_staged_changes_fails(self) -> None:
         with (

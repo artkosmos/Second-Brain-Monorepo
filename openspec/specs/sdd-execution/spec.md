@@ -91,11 +91,10 @@ its own tasks, feature PR, and archive lifecycle.
 ### Requirement: A change is archived inside its feature PR
 A change SHALL be archived as the closing step of a clean final review, in its
 own commit on the feature branch, before the feature PR opens. The archive
-commit SHALL change only `openspec/` and `docs/sdd/project-patterns.md`; in
-hard mode, nothing else SHALL differ from the commit recorded when G4 passed.
-Hard mode
-SHALL enter `pr_open` only from `archived`. After the merge, local state
-cleanup SHALL require GitHub to report the feature PR as merged.
+commit SHALL change only `openspec/`; in hard mode, nothing else SHALL differ
+from the commit recorded when G4 passed. Hard mode SHALL enter `pr_open` only
+from `archived`. After the merge, local state cleanup SHALL require GitHub to
+report the feature PR as merged.
 
 #### Scenario: Archive after G4 touches only OpenSpec files
 - **WHEN** G4 passed on commit `A` and the branch since `A` changes only
@@ -104,8 +103,7 @@ cleanup SHALL require GitHub to report the feature PR as merged.
   `OpenSpec-Change: <change-id>` on the current branch
 
 #### Scenario: Code changed after G4
-- **WHEN** a file outside `openspec/` and `docs/sdd/project-patterns.md`
-  changed since the G4 commit
+- **WHEN** a file outside `openspec/` changed since the G4 commit
 - **THEN** the archive command fails and leaves the change unarchived
 
 #### Scenario: PR before archive
@@ -119,14 +117,14 @@ cleanup SHALL require GitHub to report the feature PR as merged.
 ### Requirement: Archive includes the pattern rollup
 Every archive SHALL run one `decision-log-rollup` pass before the archive
 command. Patterns the human approves SHALL be written to
-`docs/sdd/project-patterns.md` and SHALL land in the archive commit, not in a
+`openspec/project-patterns.md` and SHALL land in the archive commit, not in a
 separate commit.
 
 #### Scenario: Rollup finds approved patterns
 - **GIVEN** the rollup proposes a pattern and the human approves it
 - **WHEN** the archive command runs
 - **THEN** the archive commit holds the archived change and the updated
-  `docs/sdd/project-patterns.md`, and leaves other changed files out
+  `openspec/project-patterns.md`, and leaves other changed files out
 
 #### Scenario: Rollup finds nothing
 - **WHEN** the rollup finds no new recurring decision
@@ -135,7 +133,7 @@ separate commit.
 #### Scenario: Unarchive reverts the patterns
 - **WHEN** the unarchive command reverts an archive commit that recorded
   patterns
-- **THEN** `docs/sdd/project-patterns.md` returns to its content before the
+- **THEN** `openspec/project-patterns.md` returns to its content before the
   archive
 
 ### Requirement: An archive commit can be reverted
@@ -211,7 +209,7 @@ reading completed task IDs from the archived `tasks.md`.
 - **THEN** PR task-commit validation fails
 
 ### Requirement: Recorded project patterns constrain new work
-Planning SHALL read `docs/sdd/project-patterns.md` before it writes the
+Planning SHALL read `openspec/project-patterns.md` before it writes the
 proposal and specs, and SHALL NOT re-decide a recorded pattern without the
 human's approval recorded in the decision log. The implementer, the task
 reviewer, and the final reviewer SHALL read the same file. A task that cannot
@@ -219,7 +217,7 @@ follow a pattern SHALL stop, and a review SHALL treat an unapproved departure
 as an Important finding.
 
 #### Scenario: Planning meets an existing pattern
-- **GIVEN** `docs/sdd/project-patterns.md` records a rule that covers the
+- **GIVEN** `openspec/project-patterns.md` records a rule that covers the
   new change
 - **WHEN** the agent writes the proposal and delta specs
 - **THEN** the artifacts follow the rule, or the proposal names the pattern in
@@ -235,3 +233,18 @@ as an Important finding.
   the change's proposal or decision log
 - **WHEN** the task reviewer or the final reviewer checks the diff
 - **THEN** the review reports an Important finding and is not clean
+
+### Requirement: One-off architecture choices stay in the change
+Planning and implementation SHALL record a one-off architecture choice in that
+change's decision log and design. They SHALL NOT create a file under
+`docs/adr/`.
+
+#### Scenario: An architecture choice is recorded
+- **WHEN** planning records why a driver, pool, or similar constraint was chosen
+- **THEN** the change's decision log and design hold that choice and no file is
+  created under `docs/adr/`
+
+#### Scenario: An ADR path is proposed
+- **WHEN** a task or design names a new file under `docs/adr/`
+- **THEN** the change does not add that file and keeps the choice in the
+  decision log and design

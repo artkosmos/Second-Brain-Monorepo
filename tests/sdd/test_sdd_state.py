@@ -983,7 +983,7 @@ class SddStateTests(unittest.TestCase):
         self.git("add", "untracked.py")
         self.git("commit", "-qm", "late code")
         committed = self.command("archive", "demo", success=False)
-        self.assertIn("files outside openspec/ and docs/sdd/project-patterns.md changed since G4", committed.stderr)
+        self.assertIn("files outside openspec/ changed since G4", committed.stderr)
         self.assertEqual(self.state()["stage"], "verification")
         self.assertTrue((self.repo / "openspec" / "changes" / "demo").is_dir())
 
@@ -993,13 +993,22 @@ class SddStateTests(unittest.TestCase):
         (self.repo / "openspec" / "changes" / "demo" / "proposal.md").write_text(
             "# Proposal\n\nClarified.\n", encoding="utf-8"
         )
-        patterns = self.repo / "docs" / "sdd" / "project-patterns.md"
-        patterns.parent.mkdir(parents=True)
+        patterns = self.repo / "openspec" / "project-patterns.md"
         patterns.write_text("# Project patterns\n\n- New rule.\n", encoding="utf-8")
         self.command("archive", "demo")
         self.assertEqual(self.state()["stage"], "archived")
         files = self.git("show", "--name-only", "--format=", "HEAD").splitlines()
-        self.assertIn("docs/sdd/project-patterns.md", files)
+        self.assertIn("openspec/project-patterns.md", files)
+
+    def test_archive_rejects_docs_patterns_file_after_g4(self) -> None:
+        self.archive_state()
+        patterns = self.repo / "docs" / "sdd" / "project-patterns.md"
+        patterns.parent.mkdir(parents=True)
+        patterns.write_text("# Project patterns\n\n- later\n", encoding="utf-8")
+        rejected = self.command("archive", "demo", success=False)
+        self.assertIn("files outside openspec/ changed since G4", rejected.stderr)
+        self.assertIn("docs/sdd/project-patterns.md", rejected.stderr)
+        self.assertEqual(self.state()["stage"], "verification")
 
     def test_archive_rejects_unready_state(self) -> None:
         # openspec: sdd-flow-simplify 1.1

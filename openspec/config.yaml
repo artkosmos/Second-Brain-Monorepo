@@ -4,7 +4,7 @@ context: |
   FastAPI backend and Next.js frontend. Docs and specifications live in Git.
   OpenSpec owns proposals, specs, designs, tasks, and archives; Superpowers owns
   implementation and review. Before writing the proposal or specs, read
-  docs/sdd/project-patterns.md and follow it.
+  openspec/project-patterns.md and follow it.
 
 rules:
   proposal:
@@ -13,7 +13,8 @@ rules:
     - In `## Scope`, declare an execution mode of `standard` or `hard` and the rationale for that choice.
     - In `## Scope`, record the explicit human approval of the plan and mode, with its date, before implementation.
     - Optionally link a parent-epic identifier and prerequisite or related change dependencies.
-    - Do not re-decide a rule from `docs/sdd/project-patterns.md`. A change that departs from a pattern names the pattern in `## Risks` and gives the reason in `decision-log.md`.
+    - Do not re-decide a rule from `openspec/project-patterns.md`. A change that departs from a pattern names the pattern in `## Risks` and gives the reason in `decision-log.md`.
+    - Do not create `docs/adr/`. A one-off architecture choice goes in `decision-log.md` and `design.md`. A recurring rule goes to `openspec/project-patterns.md` only through `decision-log-rollup`.
   specs:
     - Use normative SHALL or MUST requirements and GIVEN/WHEN/THEN scenarios, including edge and error cases.
     - Every decision in `decision-log.md` that changes behavior appears as a requirement or scenario in a delta spec.
@@ -34,7 +35,7 @@ operations:
   archive:
     guidance:
       - Archive right after a clean final review, in its own commit, before the feature PR opens.
-      - Run one `decision-log-rollup` pass first; approved patterns in `docs/sdd/project-patterns.md` land in the archive commit.
-      - Nothing outside `openspec/` and `docs/sdd/project-patterns.md` may change after the final review that the archive relies on.
+      - Run one `decision-log-rollup` pass first; approved patterns in `openspec/project-patterns.md` land in the archive commit.
+      - Nothing outside `openspec/` may change after the final review that the archive relies on.
       - For PR feedback, run `python3 scripts/openspec_archive.py unarchive <change>` before any fix.
       - Do not resolve specification conflicts automatically.

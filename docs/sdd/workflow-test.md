@@ -35,7 +35,7 @@ this repository's OpenSpec state alone. It models a **hard**-mode lifecycle;
   second run does nothing.
 
 The unit suite in `tests/sdd/test_sdd_state.py` adds the edge cases: gates
-pass only in their stages, archive commits `docs/sdd/project-patterns.md`
+pass only in their stages, archive commits `openspec/project-patterns.md`
 with `openspec/` and refuses any other file changed
 since the G4 commit and every unready state, `pr_open` needs an archived
 change, feedback after archive needs `unarchive`, and old state files migrate

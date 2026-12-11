@@ -85,12 +85,12 @@ automated test or a manual check with its result. A missing mapping blocks G4.
 
 1. A clean final review ends with the archive commit
    `chore(openspec): archive <change-id>`. Before it, one `decision-log-rollup`
-   pass moves recurring decisions into `docs/sdd/project-patterns.md` after
+   pass moves recurring decisions into `openspec/project-patterns.md` after
    human approval; the agent asks only when the pass finds candidates. The
    archive then applies the delta specs to `openspec/specs/`, moves the change
-   to `openspec/changes/archive/`, and commits both together with the
-   patterns file. It is refused if anything else changed since the reviewed
-   commit, so the final review still covers the merged code. Planning, every
+   to `openspec/changes/archive/`, and commits `openspec/`, which includes the
+   patterns file. It is refused if anything outside `openspec/` changed since the
+   reviewed commit, so the final review still covers the merged code. Planning, every
    implementer, and every reviewer read the patterns file; departing from a
    pattern needs the human's approval in the decision log.
 2. The agent asks whether to push and open the feature PR. The PR body

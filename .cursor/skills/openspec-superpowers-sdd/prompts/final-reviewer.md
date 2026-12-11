@@ -24,7 +24,7 @@ pull request.
   observed result. An unmapped scenario is an Important finding.
 - Check cross-task integration, security, error handling, and that the
   `openspec:` markers exist on significant changed units.
-- Read docs/sdd/project-patterns.md and check the range against it. Breaking
+- Read openspec/project-patterns.md and check the range against it. Breaking
   a pattern is an Important finding unless `proposal.md` or `decision-log.md`
   of the change records an approved departure.
 - Severity: Critical breaks behavior or security. Important blocks the merge.

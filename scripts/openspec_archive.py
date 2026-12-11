@@ -144,16 +144,11 @@ def archive_subject(change: str) -> str:
     return f"chore(openspec): archive {change}"
 
 
-PATTERNS_FILE = "docs/sdd/project-patterns.md"
-
-
 # openspec: sdd-flow-simplify 4.1 4.5
 def commit_archive(root: Path, change: str) -> str:
-    """Archive the change and commit `openspec/` with the approved patterns."""
+    """Archive the change and commit `openspec/`, including project patterns."""
     archive_change(root, change)
     paths = ["openspec"]
-    if (root / PATTERNS_FILE).is_file():
-        paths.append(PATTERNS_FILE)
     git(root, "add", "--", *paths)
     staged = subprocess.run(
         ["git", "diff", "--cached", "--quiet", "--", "openspec"], cwd=root, check=False

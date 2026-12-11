@@ -17,7 +17,7 @@ fails while the named change is still active under openspec/changes/.
 - Both modes end with a clean final review. Its last step is the archive
   commit `chore(openspec): archive <change-id>`, which applies the delta specs
   to `openspec/specs/` and records approved project patterns in
-  `docs/sdd/project-patterns.md` before this PR opens.
+  `openspec/project-patterns.md` before this PR opens.
 - Review feedback: run `python3 scripts/openspec_archive.py unarchive <change-id>`,
   fix, pass the final review again, and archive again.
 

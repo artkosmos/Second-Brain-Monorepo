@@ -22,7 +22,7 @@ used in this chat.
 1. Discovery: default to `openspec-explore`. Use Superpowers `brainstorming`
    only for new or ambiguous product or UX work. Use `grilling` only for
    contradictory, migration, public-contract, or auth/security plans.
-2. Read `docs/sdd/project-patterns.md`. Treat each pattern as decided.
+2. Read `openspec/project-patterns.md`. Treat each pattern as decided.
    Departing from one needs the human's approval, recorded in the decision
    log.
 3. Author `proposal.md`, delta specs, `design.md` (when `openspec/config.yaml`
@@ -61,7 +61,7 @@ These hold in both modes.
   `1.1`. Never run the `openspec-apply-change` loop as the engine.
 - Context: read the delta-spec requirement and scenarios the task names, and
   any `design.md` section it cites. Read other artifacts only for a fact the
-  task needs and those do not contain. Read `docs/sdd/project-patterns.md`
+  task needs and those do not contain. Read `openspec/project-patterns.md`
   before changing code. A task that would break a pattern is an escalation.
 - Checkbox: before flipping, confirm the line at `sourcePath:line` still holds
   the unchecked task text. If the task list, numbering, or text changed, stop
@@ -190,14 +190,14 @@ it again.
 1. Archive right after a clean final review; the commit is local and reverts
    with one command. First run one `decision-log-rollup` pass: it asks the
    human only when it finds candidate patterns, and writes approved ones to
-   `docs/sdd/project-patterns.md` without committing. Then the archive command
+   `openspec/project-patterns.md` without committing. Then the archive command
    applies the delta specs to `openspec/specs/`, moves the change to
    `openspec/changes/archive/`, and makes one commit
    `chore(openspec): archive <change>` with `OpenSpec-Change: <change>` that
-   holds `openspec/` and the patterns file.
+   holds `openspec/`, including the patterns file.
    - Hard: `python3 scripts/sdd_state.py archive <change>`. It refuses unless
      the state is `verification`, idle, with a passed G4 and no file outside
-     `openspec/` and the patterns file changed since the G4 commit. It sets
+     `openspec/` changed since the G4 commit. It sets
      the stage to `archived`.
    - Standard: confirm that nothing else changed since the final review, then
      run `python3 scripts/openspec_archive.py archive <change>`.
