@@ -2,6 +2,7 @@
 # openspec: t03-feature-modules 4.1
 # openspec: t03-feature-modules 4.2
 # openspec: t03-feature-modules 5.1
+# openspec: t21-async-sqlalchemy 2.1
 import os
 from pathlib import Path
 from typing import Annotated, Literal, Self
@@ -50,15 +51,10 @@ class Settings(BaseSettings):
     def database_url(self) -> str:
         user = quote_plus(self.postgres_user)
         password = quote_plus(self.postgres_password)
-        url = (
-            f"postgresql+psycopg://{user}:{password}"
+        return (
+            f"postgresql+asyncpg://{user}:{password}"
             f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
         )
-
-        if self.postgres_sslmode:
-            return f"{url}?sslmode={self.postgres_sslmode}"
-
-        return url
 
 
 def load_settings() -> Settings:
