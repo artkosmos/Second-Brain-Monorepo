@@ -1,5 +1,6 @@
 # openspec: t03-feature-modules 2.2
-from sqlalchemy import ForeignKey
+# openspec: persist-note-tags 2.1
+from sqlalchemy import ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, MappedAsDataclass, mapped_column
 
 from app.core.db import Base, created_at_datetime, int_pk, updated_at_datetime
@@ -19,7 +20,9 @@ class NotesORM(MappedAsDataclass, Base, kw_only=True):
 
 
 class TagsORM(Base):
+    # openspec: persist-note-tags 2.1
     __tablename__ = "tags"
+    __table_args__ = (UniqueConstraint("name", name="tags_name_key"),)
 
     id: Mapped[int_pk]
     name: Mapped[str]
