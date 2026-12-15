@@ -17,7 +17,7 @@ Read another section only when the phase changes.
 ## Roles
 
 - Orchestrator (this chat): state commands, briefs, review packages,
-  checkboxes, commits, and gates. It never implements and never edits
+  checkboxes, section squash, and gates. It never implements and never edits
   reviewer verdicts.
 - Implementer: one fresh subagent per attempt, from
   [prompts/implementer.md](prompts/implementer.md).
@@ -28,15 +28,15 @@ Read another section only when the phase changes.
 - Human owner: approves the plan, unblocks, answers escalations, and says yes
   to every push and PR.
 
-These repository prompts replace the upstream Superpowers templates. Do not
-read `subagent-driven-development/SKILL.md`, `using-git-worktrees`, or
-`finishing-a-development-branch`. Pick subagent models from the workspace
-subagent-model rule.
+Follow Superpowers `subagent-driven-development/SKILL.md` and its upstream
+templates. The local prompts supply OpenSpec context, checks, and evidence
+formats. Use the execution contract for section squash, gates, archive and
+PR handling. Pick subagent models from the workspace subagent-model rule.
 
 ## Common mistakes
 
 - Treating chat or a handoff as stronger than OpenSpec artifacts.
-- Committing or flipping a checkbox before a clean review.
+- Flipping a checkbox or squashing a section before a clean review.
 - Rewriting a reviewer's verdict lines instead of saving the reply unchanged.
 - Skipping `retry` after a failed review, or starting another task without
   `set-task`.
