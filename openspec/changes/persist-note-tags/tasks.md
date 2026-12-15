@@ -10,7 +10,7 @@
 
 ## 2. Unique tag name
 
-- [ ] 2.1 Add `UniqueConstraint` on `TagsORM.name` and an Alembic revision with `down_revision = "8f86063b4746"` that creates and drops that unique index. No `owner_id` and no `position` column. Covers the storage rule behind scenario "Two notes share one name". Verify the new revision is the only Alembic head with `cd backend && uv run alembic heads`, and verify existing notes tests still pass with `cd backend && uv run pytest tests/api/test_api.py -q`.
+- [x] 2.1 Add `UniqueConstraint` on `TagsORM.name` and an Alembic revision with `down_revision = "8f86063b4746"` that creates and drops that unique index. No `owner_id` and no `position` column. Covers the storage rule behind scenario "Two notes share one name". Verify the new revision is the only Alembic head with `cd backend && uv run alembic heads`, and verify existing notes tests still pass with `cd backend && uv run pytest tests/api/test_api.py -q`.
 
 ## 3. Persist and read tags
 
