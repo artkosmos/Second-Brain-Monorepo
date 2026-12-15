@@ -1,5 +1,6 @@
 # openspec: t03-feature-modules 2.2
-from dataclasses import dataclass
+# openspec: persist-note-tags 1.1
+from dataclasses import dataclass, field
 
 # from typing import TypedDict
 
@@ -8,6 +9,7 @@ from dataclasses import dataclass
 class NoteDraft:
     title: str
     content: str
+    tags: list[str] = field(default_factory=list)
 
 
 @dataclass(kw_only=True)
@@ -19,3 +21,4 @@ class NoteUpdateDraft(NoteDraft):
 class NotePatchDraft:
     title: str | None = None
     content: str | None = None
+    tags: list[str] | None = None

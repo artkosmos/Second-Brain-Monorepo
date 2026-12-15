@@ -1,11 +1,12 @@
 # openspec: t03-feature-modules 2.2
 # openspec: t03-feature-modules 3.1
 # openspec: t21-async-sqlalchemy 2.1
+# openspec: persist-note-tags 1.3
 from dataclasses import asdict, dataclass
 from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.sql import or_, select
+from sqlalchemy.sql import select
 
 from app.core.errors import catch_storage_error, raise_not_found_note_error
 from app.modules.notes.drafts import NoteDraft, NotePatchDraft, NoteUpdateDraft
@@ -97,36 +98,3 @@ class SqlNotesRepository:
 
             await self.session.delete(note)
             await self.session.flush()
-
-    async def find_notes_by_query(
-        self, user_id: int, query: str
-    ) -> list[NotesORM] | None:
-        search_query = query.strip().lower()
-
-        if not search_query:
-            return None
-
-        with catch_storage_error():
-            stmt = (
-                select(NotesORM)
-                .select_from(NotesORM)
-                .where(
-                    NotesORM.owner_id == user_id,
-                    or_(
-                        NotesORM.title.icontains(search_query),
-                        NotesORM.content.icontains(search_query),
-                    ),
-                )
-            )
-            result = await self.session.scalars(stmt)
-
-            return list(result)
-
-    # SELECT FROM EXTERNAL TABLE IN DB
-    # def find_notes_by_tag(self, tag: str) -> list[NotesORM] | None:
-    #     prepared_query = tag.strip().lower()
-
-    #     if not prepared_query:
-    #         return None
-
-    #     return [note for note in self._notes if note.has_tag(prepared_query)]
