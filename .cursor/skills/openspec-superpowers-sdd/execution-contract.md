@@ -41,7 +41,7 @@ used in this chat.
 8. Hard mode only, from the repository root:
 
    ```bash
-   python3 scripts/sdd_state.py init <change>
+   python3 scripts/sdd_state.py init <change> --max-review-retries 2
    python3 scripts/sdd_state.py transition <change> planning
    python3 scripts/sdd_state.py set-gate <change> g1 passed --evidence "<strict validation result>"
    python3 scripts/sdd_state.py set-gate <change> g2 passed --evidence "<approval date and wording>"
@@ -69,16 +69,14 @@ These hold in both modes.
 - Markers: each significant new or changed module, class, function, or test
   gets one `# openspec: <change> <task-id>` or `// openspec: <change> <task-id>`
   comment. Keep older markers. No markers in Markdown files.
-- Commit: one git commit per `## N` section, after that section's last
-  subtask is done. The subject is the heading. The body has one
-  `OpenSpec-Task: <change>#<task-id>` line for each subtask of that section
-  and none from another section. Subtasks stay in the working tree until
-  then. `## Workflow follow-up` gets no commit. A fix commit after the final
-  review carries no `OpenSpec-Task` trailer.
-- Tests: run the checks the task names. Run `tests/sdd` only for the module of
-  `scripts/` or `tests/sdd/` that the task changed. The full
-  `python3 -m unittest discover -s tests/sdd` runs in CI, and once in the final
-  review when the change touches those paths. Superpowers TDD applies unless
+- Every task and final reviewer must check `openspec/project-patterns.md`
+  and the required `openspec:` markers in the reviewed range, including on
+  re-review. Report an unapproved pattern departure as Important. Perform
+  these checks within the normal Superpowers review, not before commit.
+- Record the starting commit of each main task (`## N` section) before its
+  first subtask. Keep that SHA across retries and resumes. Implementers
+  commit normally; only the final history requires one git commit per `## N` section.
+- Tests: run the checks the task names. Superpowers TDD applies unless
   the human opted out in this chat; then write no new tests and say so in
   every implementer prompt.
 - Escalation: stop and ask the human for scope outside the approved spec, a
@@ -86,12 +84,32 @@ These hold in both modes.
   security change, a destructive action, a conflict with a project pattern,
   or an unresolved blocker.
 - Speed or deadlines never skip review, gates, or escalation.
+- Before each whole-branch review, run the Superpowers
+  `subagent-driven-development/scripts/review-package` script with
+  `$(git merge-base main HEAD) HEAD <outfile>`. Pass the output path as
+  `[DIFF_FILE]` to the final reviewer. Use a temporary file outside the
+  working tree in standard mode and `.sdd/<change>/superpowers/final.diff`
+  in hard mode.
+
+### Section squash — before starting the next main task
+
+After checking the last subtask of a numbered section, squash all its local
+commits since the recorded section start, including attempts that failed
+review and subsequent fixes. Include the section's checkbox updates. Use
+the section heading as subject and exactly one `OpenSpec-Task: <change>#<task-id>`
+trailer per subtask of this section only. Verify the resulting code matches
+the reviewed code. Never include unrelated changes or rewrite published
+history; stop if the section boundary is uncertain.
+
+Do this before the next section, or before final verification for the last
+section. In hard mode it precedes the last subtask's `complete-task` check.
+`## Workflow follow-up` gets no commit. Post-final-review fixes are outside
+the section squash and carry no `OpenSpec-Task` trailer.
 
 ## Standard mode
 
-1. For each incomplete task in dependency order: implement it, run its
-   verification, and flip its checkbox. After the last subtask of a `## N`
-   section, create that section's one commit. Do not commit each subtask.
+1. For each incomplete task in dependency order: implement, verify, commit,
+   self-review, and flip its checkbox. Apply Section squash at each boundary.
 2. After the last task, build the final review from
    `prompts/final-reviewer.md` with `BASE_SHA` = `git merge-base main HEAD`
    and `HEAD_SHA` = `HEAD`. Dispatch it once.
@@ -117,31 +135,34 @@ Require `implementation_ready` or `implementation`
 2. In `.sdd/<change>/superpowers/tasks/<task-id>/` write `brief.md`: the exact
    task line, the requirement and scenarios it covers, and cited design
    constraints.
-3. Dispatch a fresh implementer from `prompts/implementer.md`. It leaves the
-   work uncommitted.
-4. Write the review package and dispatch a fresh reviewer from
-   `prompts/task-reviewer.md`:
-
-   ```bash
-   { git diff HEAD; git ls-files --others --exclude-standard -z \
-       | xargs -0 -r -n1 git diff --no-index /dev/null; } \
-     > .sdd/<change>/superpowers/tasks/<task-id>/diff.patch
-   ```
-
+3. Follow Superpowers `subagent-driven-development`. Record `HEAD` as
+   this subtask's `BASE_SHA` in the brief before its first dispatch.
+   Keep it across retries and resumes. Dispatch the upstream implementer
+   with `prompts/implementer.md` for OpenSpec context.
+4. For every review, run Superpowers `scripts/review-package BASE_SHA HEAD`
+   from the skill with the recorded base and current commit. Never substitute
+   `HEAD~1`. Pass the resulting path and both SHAs to a fresh task reviewer
+   using `prompts/task-reviewer.md`. The range includes all attempts and fixes.
 5. Save the reviewer reply unchanged as `review.md` in the task directory.
+   Record Minor findings as bullets in the task's progress ledger entry
+   as you go, including findings from earlier attempts. If a finding
+   conflicts with the plan, present both to the human for a decision.
 6. Not clean: run
    `python3 scripts/sdd_state.py retry <change> --task <task-id> --evidence-file <review.md>`,
-   keep the review file, and re-dispatch a fresh implementer on the same
-   working tree with the findings. Never commit or reset for a failed review.
-   At `max_review_retries` (default 2) the state blocks; go to Handoffs and
-   blocked state.
+   and keep the review file. On the second failed review of the same task,
+   stop in `blocked` state and require a human decision before any further
+   dispatch, completion, or next task. Follow Handoffs and blocked state.
+   Only if `retry` succeeds, dispatch a fresh implementer on the same
+   working tree with the Critical and Important findings. Before re-review,
+   confirm the fix report contains the covering tests, command, and output.
+   Fixes may be separate commits. Repeat from step 4 with the original base.
 7. Clean (`Spec compliance: PASS`, `Task quality: APPROVED`, zero Critical and
    Important): flip the checkbox, rerun apply JSON and confirm progress grew
-   by one, append the ledger entry. If other subtasks of this `## N` are still
-   open, run `complete-task`; it does not require a trailer. When this was the
-   last subtask of `## N`, create the section commit, then run
+   by one, complete the single ledger entry, retaining its Minor bullets.
+   If this closes `## N`, apply Section squash before proceeding. Open
+   sections need no trailer yet. In either case run
    `python3 scripts/sdd_state.py complete-task <change> --task <task-id> --evidence-file <review.md>`.
-   That call refuses unless the section commit is reachable. If any step
+   For a closing subtask the section commit must be reachable. If any step
    fails, stop with the task still active.
 8. Immediately `set-task` the next incomplete task in the same turn. Do not
    end the turn, ask to continue, or post a progress-only answer. Stop only on
@@ -156,6 +177,7 @@ Completion: COMPLETE
 Spec compliance: PASS
 Task quality: APPROVED
 Evidence: tasks/1.1/review.md
+- Minor — <file:line, problem, fix, if any>
 ```
 
 ### G3 and G4
@@ -173,8 +195,11 @@ reachable commit carrying every one of its task trailers and no other
 section's. G4 still records the current `HEAD`, the last work commit, before
 rollup.
 
-Then run the project checks, dispatch `prompts/final-reviewer.md` once with
-`BASE_SHA` = `git merge-base main HEAD`, and save the reply unchanged as
+Then run the project checks. For every final review, pass
+`.sdd/<change>/superpowers/progress.md` as `[PROGRESS_LEDGER]` to
+`prompts/final-reviewer.md` for triage of all accumulated Minor findings.
+Use `BASE_SHA` = `git merge-base main HEAD` and `HEAD_SHA` = `HEAD`.
+Save the reply unchanged as
 `.sdd/<change>/superpowers/final-review.md`:
 
 ```bash
@@ -195,6 +220,8 @@ review, retry, and block loop. A completed finding never restores a gate; pass
 it again.
 
 ## PR, archive, and cleanup
+
+Both modes must complete step 1 before pushing or opening the feature PR.
 
 1. Archive right after a clean final review; each of these commits is local.
    G4 has already recorded `HEAD`, before rollup. First run one
