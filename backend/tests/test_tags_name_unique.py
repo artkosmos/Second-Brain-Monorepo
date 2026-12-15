@@ -4,7 +4,7 @@ from pathlib import Path
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import UniqueConstraint
+from sqlalchemy import Table, UniqueConstraint
 
 from app.modules.notes.models import TagsORM
 
@@ -14,9 +14,12 @@ _PARENT_REVISION = "8f86063b4746"
 
 def test_tags_name_has_a_unique_constraint() -> None:
     # openspec: persist-note-tags 2.1
+    # openspec: persist-note-tags 3.1
+    table = TagsORM.__table__
+    assert isinstance(table, Table)
     name_uniques = [
         constraint
-        for constraint in TagsORM.__table__.constraints
+        for constraint in table.constraints
         if isinstance(constraint, UniqueConstraint)
         and [column.name for column in constraint.columns] == ["name"]
     ]
