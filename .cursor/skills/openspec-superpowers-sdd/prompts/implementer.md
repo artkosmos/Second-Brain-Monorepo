@@ -25,8 +25,7 @@ Work in: [REPO_ROOT].
   Markdown files and never copy the spec into code.
 - Tests: [TEST_POLICY]
 - Run the verification the task names.
-- Commit with a short description of what changed. Do not put section
-  numbers, task IDs, or the `## N` heading in the subject.
+- Commit with a short description of what changed.
 - If anything is unclear or needs a decision with several valid answers, stop
   and report NEEDS_CONTEXT or BLOCKED. Do not guess.
 
