@@ -1,11 +1,13 @@
 # openspec: t21-async-sqlalchemy 4.1
 # openspec: persist-note-tags 3.1
 # openspec: persist-note-tags 3.3
+from typing import Any
+
 import pytest
 from httpx2 import AsyncClient, Response
 from pydantic import TypeAdapter
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.modules.notes.drafts import NoteUpdateDraft
 from app.modules.notes.models import NotesORM, TagsORM
@@ -199,14 +201,14 @@ async def test_case_and_surrounding_space_collapse(auth_client: AsyncClient) -> 
         json=_note_body(tags=["Work", " work ", "WORK", "a"]),
     )
     assert created.status_code == 201
-    assert NoteResponse.model_validate(created.json()).tags == ["a", "work"]
+    assert created.json()["tags"] == ["a", "work"]
 
 
 async def test_input_order_is_not_preserved(auth_client: AsyncClient) -> None:
     # openspec: persist-note-tags 3.1
     created = await auth_client.post("/notes", json=_note_body(tags=["b", "a"]))
     assert created.status_code == 201
-    assert NoteResponse.model_validate(created.json()).tags == ["a", "b"]
+    assert created.json()["tags"] == ["a", "b"]
 
 
 async def test_full_replace_swaps_the_names(auth_client: AsyncClient) -> None:
@@ -266,6 +268,45 @@ async def test_two_notes_share_one_name(
     assert tags_by_id[created_ids[0]] == ["work"]
     assert tags_by_id[created_ids[1]] == ["work"]
     assert await _count_tag_name(db_engine, "work") == 1
+
+
+async def test_unique_name_conflict_reuses_the_existing_row(
+    auth_client: AsyncClient, db_engine: AsyncEngine
+) -> None:
+    # openspec: persist-note-tags 3.1
+    factory = async_sessionmaker(db_engine, expire_on_commit=False)
+    inserted = False
+    real_scalar = AsyncSession.scalar
+
+    async def scalar_then_commit_winner(
+        self: AsyncSession, statement: Any, *args: Any, **kwargs: Any
+    ) -> Any:
+        nonlocal inserted
+        found = await real_scalar(self, statement, *args, **kwargs)
+        statement_text = str(statement)
+        if (
+            not inserted
+            and found is None
+            and "tags" in statement_text
+            and "name" in statement_text
+        ):
+            inserted = True
+            async with factory() as winner, winner.begin():
+                winner.add(TagsORM(name="race"))
+            return None
+        return found
+
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(AsyncSession, "scalar", scalar_then_commit_winner)
+    try:
+        created = await auth_client.post("/notes", json=_note_body(tags=["race"]))
+    finally:
+        monkeypatch.undo()
+
+    assert inserted
+    assert created.status_code == 201
+    assert created.json()["tags"] == ["race"]
+    assert await _count_tag_name(db_engine, "race") == 1
 
 
 async def test_other_user_cannot_read_a_tagged_note(
@@ -371,6 +412,7 @@ async def test_another_note_keeps_the_name(
         json=_note_body(title="Home", content="House", tags=["home"]),
     )
     assert replaced.status_code == 200
+    assert replaced.json()["tags"] == ["home"]
 
     fetched = await auth_client.get(f"/notes/{created_ids[1]}")
     assert fetched.status_code == 200
