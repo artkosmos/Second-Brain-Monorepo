@@ -75,7 +75,8 @@ These hold in both modes.
   these checks within the normal Superpowers review, not before commit.
 - Record the starting commit of each main task (`## N` section) before its
   first subtask. Keep that SHA across retries and resumes. Implementers
-  commit normally; only the final history requires one git commit per `## N` section.
+  commit normally with a short description of the work. Only the final
+  history requires one git commit per `## N` section.
 - Tests: run the checks the task names. Superpowers TDD applies unless
   the human opted out in this chat; then write no new tests and say so in
   every implementer prompt.
@@ -95,11 +96,12 @@ These hold in both modes.
 
 After checking the last subtask of a numbered section, squash all its local
 commits since the recorded section start, including attempts that failed
-review and subsequent fixes. Include the section's checkbox updates. Use
-the section heading as subject and exactly one `OpenSpec-Task: <change>#<task-id>`
-trailer per subtask of this section only. Verify the resulting code matches
-the reviewed code. Never include unrelated changes or rewrite published
-history; stop if the section boundary is uncertain.
+review and subsequent fixes. Include the section's checkbox updates. Subject
+is a short description of what that section did. Body has exactly one
+`OpenSpec-Task: <change>#<task-id>` trailer per subtask of this section
+only. Verify the resulting code matches the reviewed code. Never include
+unrelated changes or rewrite published history; stop if the section
+boundary is uncertain.
 
 Do this before the next section, or before final verification for the last
 section. In hard mode it precedes the last subtask's `complete-task` check.
