@@ -75,8 +75,9 @@ These hold in both modes.
   these checks within the normal Superpowers review, not before commit.
 - Record the starting commit of each main task (`## N` section) before its
   first subtask. Keep that SHA across retries and resumes. Implementers
-  commit normally with a short description of the work. Only the final
-  history requires one git commit per `## N` section.
+  commit in English with one message that says what changed (see
+  `.cursor/skills/commit-message/SKILL.md`). Only the final history
+  requires one git commit per `## N` section.
 - Tests: run the checks the task names. Superpowers TDD applies unless
   the human opted out in this chat; then write no new tests and say so in
   every implementer prompt.
@@ -96,12 +97,12 @@ These hold in both modes.
 
 After checking the last subtask of a numbered section, squash all its local
 commits since the recorded section start, including attempts that failed
-review and subsequent fixes. Include the section's checkbox updates. Subject
-is a short description of what that section did. Body has exactly one
-`OpenSpec-Task: <change>#<task-id>` trailer per subtask of this section
-only. Verify the resulting code matches the reviewed code. Never include
-unrelated changes or rewrite published history; stop if the section
-boundary is uncertain.
+review and subsequent fixes. Include the section's checkbox updates. Use one
+English commit message describing that section's work, then a blank line,
+then exactly one `OpenSpec-Task: <change>#<task-id>` line per subtask of
+this section only (see `.cursor/skills/commit-message/SKILL.md`). Verify the
+resulting code matches the reviewed code. Never include unrelated changes or
+rewrite published history; stop if the section boundary is uncertain.
 
 Do this before the next section, or before final verification for the last
 section. In hard mode it precedes the last subtask's `complete-task` check.
@@ -244,9 +245,11 @@ Both modes must complete step 1 before pushing or opening the feature PR.
      run `python3 scripts/openspec_archive.py archive <change>`.
 2. Ask the human whether to push and open the feature PR. Push and run
    `gh pr create` only after an explicit yes in this chat. The title and body
-   are English. The body contains `OpenSpec-Change: <change>` exactly once; a
-   PR without an OpenSpec change uses `OpenSpec-Change: none`. The
-   `OpenSpec / Archived` CI job fails while the named change is still active.
+   are English and follow `.github/pull_request_template.md` and
+   `.cursor/skills/pull-request/SKILL.md`: Summary, Test plan, and exactly
+   one `OpenSpec-Change:` line (`none` when there is no OpenSpec change).
+   The `OpenSpec / Archived` CI job fails while the named change is still
+   active.
 3. Hard mode, after the PR exists:
 
    ```bash
