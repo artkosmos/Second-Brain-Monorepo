@@ -6,11 +6,12 @@
 # openspec: persist-note-tags 3.3
 # openspec: owner-scoped-note-tags 2.1
 # openspec: owner-scoped-note-tags final-review
+# openspec: owner-scoped-note-tags reuse-cleanup-race
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from typing import Protocol
 
-from sqlalchemy import ColumnElement, delete, select
+from sqlalchemy import ColumnElement, delete, or_, select
 from sqlalchemy.engine import Row
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -176,11 +177,13 @@ class SqlNotesRepository:
         # openspec: persist-note-tags 3.1
         # openspec: persist-note-tags 3.3
         # openspec: owner-scoped-note-tags 2.1
+        # openspec: owner-scoped-note-tags reuse-cleanup-race
         previous_tag_ids = set(
             await self.session.scalars(
                 select(TagsToNoteORM.tag_id).where(TagsToNoteORM.note_id == note_id)
             )
         )
+        await self._lock_tags_for_sync(owner_id, names, previous_tag_ids)
         tag_ids: list[int] = []
         for name in names:
             tag_ids.append((await self._get_or_insert_tag(owner_id, name)).id)
@@ -234,32 +237,60 @@ class SqlNotesRepository:
 
         await self.session.execute(delete(TagsORM).where(TagsORM.id.in_(unused)))
 
-    async def _get_or_insert_tag(self, owner_id: int, name: str) -> TagsORM:
-        # openspec: persist-note-tags 3.1
-        # openspec: owner-scoped-note-tags 2.1
-        existing = await self.session.scalar(
-            select(TagsORM).where(
+    async def _lock_tags_for_sync(
+        self, owner_id: int, names: list[str], previous_tag_ids: set[int]
+    ) -> None:
+        # openspec: owner-scoped-note-tags reuse-cleanup-race
+        filters: list[ColumnElement[bool]] = []
+        if names:
+            filters.append((TagsORM.owner_id == owner_id) & TagsORM.name.in_(names))
+        if previous_tag_ids:
+            filters.append(TagsORM.id.in_(previous_tag_ids))
+        if not filters:
+            return
+
+        await self.session.execute(
+            select(TagsORM.id)
+            .where(or_(*filters))
+            .order_by(TagsORM.id)
+            .with_for_update()
+        )
+
+    async def _locked_tag(self, owner_id: int, name: str) -> TagsORM | None:
+        # openspec: owner-scoped-note-tags reuse-cleanup-race
+        return await self.session.scalar(
+            select(TagsORM)
+            .where(
                 TagsORM.owner_id == owner_id,
                 TagsORM.name == name,
             )
+            .with_for_update()
         )
-        if existing is not None:
-            return existing
 
-        try:
-            async with self.session.begin_nested():
-                tag = TagsORM(name=name, owner_id=owner_id)
-                self.session.add(tag)
-                await self.session.flush()
-        except IntegrityError:
-            conflict = await self.session.scalar(
-                select(TagsORM).where(
-                    TagsORM.owner_id == owner_id,
-                    TagsORM.name == name,
-                )
-            )
-            if conflict is None:
-                raise
-            return conflict
+    async def _get_or_insert_tag(self, owner_id: int, name: str) -> TagsORM:
+        # openspec: persist-note-tags 3.1
+        # openspec: owner-scoped-note-tags 2.1
+        # openspec: owner-scoped-note-tags reuse-cleanup-race
+        last_conflict: IntegrityError | None = None
+        for _ in range(3):
+            existing = await self._locked_tag(owner_id, name)
+            if existing is not None:
+                return existing
 
-        return tag
+            try:
+                async with self.session.begin_nested():
+                    tag = TagsORM(name=name, owner_id=owner_id)
+                    self.session.add(tag)
+                    await self.session.flush()
+            except IntegrityError as conflict_error:
+                last_conflict = conflict_error
+                conflict = await self._locked_tag(owner_id, name)
+                if conflict is not None:
+                    return conflict
+                continue
+
+            return tag
+
+        if last_conflict is not None:
+            raise last_conflict
+        raise RuntimeError("tag insert did not produce a row")

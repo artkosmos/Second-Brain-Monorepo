@@ -3,7 +3,9 @@
 # openspec: persist-note-tags 3.3
 # openspec: owner-scoped-note-tags 2.1
 # openspec: owner-scoped-note-tags final-review
+# openspec: owner-scoped-note-tags reuse-cleanup-race
 import asyncio
+import contextlib
 from typing import Any
 
 import pytest
@@ -505,6 +507,7 @@ async def test_concurrent_last_link_clears_remove_the_unused_tag(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # openspec: owner-scoped-note-tags final-review
+    # openspec: owner-scoped-note-tags reuse-cleanup-race
     created_ids: list[int] = []
     for title in ("One", "Two"):
         created = await auth_client.post(
@@ -518,14 +521,18 @@ async def test_concurrent_last_link_clears_remove_the_unused_tag(
     assert await _count_tag_name(db_engine, owner_id, "work") == 1
 
     barrier = asyncio.Barrier(2)
-    original = SqlNotesRepository._delete_unused_tags
+    original = SqlNotesRepository._lock_tags_for_sync
 
-    async def wait_then_delete(self: SqlNotesRepository, tag_ids: set[int]) -> None:
-        if tag_ids:
-            await asyncio.wait_for(barrier.wait(), timeout=5)
-        await original(self, tag_ids)
+    async def wait_then_lock(
+        self: SqlNotesRepository,
+        owner_id: int,
+        names: list[str],
+        previous_tag_ids: set[int],
+    ) -> None:
+        await asyncio.wait_for(barrier.wait(), timeout=5)
+        await original(self, owner_id, names, previous_tag_ids)
 
-    monkeypatch.setattr(SqlNotesRepository, "_delete_unused_tags", wait_then_delete)
+    monkeypatch.setattr(SqlNotesRepository, "_lock_tags_for_sync", wait_then_lock)
 
     first, second = await asyncio.gather(
         auth_client.patch(f"/notes/{created_ids[0]}", json={"tags": []}),
@@ -571,3 +578,202 @@ async def test_concurrent_note_deletes_remove_the_unused_tag(
     assert first.status_code == 204
     assert second.status_code == 204
     assert await _count_tag_name(db_engine, owner_id, "work") == 0
+
+
+async def test_concurrent_attach_while_last_link_clears_does_not_500(
+    auth_client: AsyncClient,
+    db_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # openspec: owner-scoped-note-tags reuse-cleanup-race
+    keeper = await auth_client.post(
+        "/notes",
+        json=_note_body(title="Keeper", tags=["work"]),
+    )
+    assert keeper.status_code == 201
+    keeper_id = NoteResponse.model_validate(keeper.json()).id
+
+    other = await auth_client.post(
+        "/notes",
+        json=_note_body(title="Other", tags=[]),
+    )
+    assert other.status_code == 201
+    other_id = NoteResponse.model_validate(other.json()).id
+
+    owner_id = await _owner_id(auth_client)
+    assert await _count_tag_name(db_engine, owner_id, "work") == 1
+
+    attach_ready = asyncio.Event()
+    cleanup_finished = asyncio.Event()
+    original_lock = SqlNotesRepository._lock_tags_for_sync
+    original_get = SqlNotesRepository._get_or_insert_tag
+    original_delete = SqlNotesRepository._delete_unused_tags
+
+    async def delay_clear_lock_until_attach(
+        self: SqlNotesRepository,
+        owner_id: int,
+        names: list[str],
+        previous_tag_ids: set[int],
+    ) -> None:
+        if not names:
+            await asyncio.wait_for(attach_ready.wait(), timeout=5)
+        await original_lock(self, owner_id, names, previous_tag_ids)
+
+    async def lookup_then_wait_for_blocked_cleanup(
+        self: SqlNotesRepository, owner_id: int, name: str
+    ) -> TagsORM:
+        tag = await original_get(self, owner_id, name)
+        attach_ready.set()
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(cleanup_finished.wait(), timeout=0.05)
+        assert not cleanup_finished.is_set()
+        return tag
+
+    async def delete_then_signal(self: SqlNotesRepository, tag_ids: set[int]) -> None:
+        await original_delete(self, tag_ids)
+        if tag_ids:
+            cleanup_finished.set()
+
+    monkeypatch.setattr(
+        SqlNotesRepository, "_lock_tags_for_sync", delay_clear_lock_until_attach
+    )
+    monkeypatch.setattr(
+        SqlNotesRepository, "_get_or_insert_tag", lookup_then_wait_for_blocked_cleanup
+    )
+    monkeypatch.setattr(SqlNotesRepository, "_delete_unused_tags", delete_then_signal)
+
+    attached, cleared = await asyncio.gather(
+        auth_client.patch(f"/notes/{other_id}", json={"tags": ["work"]}),
+        auth_client.patch(f"/notes/{keeper_id}", json={"tags": []}),
+    )
+    assert attached.status_code == 200
+    assert cleared.status_code == 200
+    assert NoteResponse.model_validate(attached.json()).tags == ["work"]
+    assert NoteResponse.model_validate(cleared.json()).tags == []
+
+    fetched_other = await auth_client.get(f"/notes/{other_id}")
+    fetched_keeper = await auth_client.get(f"/notes/{keeper_id}")
+    assert fetched_other.status_code == 200
+    assert fetched_keeper.status_code == 200
+    assert NoteResponse.model_validate(fetched_other.json()).tags == ["work"]
+    assert NoteResponse.model_validate(fetched_keeper.json()).tags == []
+    assert await _count_tag_name(db_engine, owner_id, "work") == 1
+
+
+async def test_concurrent_cleanup_then_attach_inserts_or_reloads_tag(
+    auth_client: AsyncClient,
+    db_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # openspec: owner-scoped-note-tags reuse-cleanup-race
+    keeper = await auth_client.post(
+        "/notes",
+        json=_note_body(title="Keeper", tags=["work"]),
+    )
+    assert keeper.status_code == 201
+    keeper_id = NoteResponse.model_validate(keeper.json()).id
+
+    other = await auth_client.post(
+        "/notes",
+        json=_note_body(title="Other", tags=[]),
+    )
+    assert other.status_code == 201
+    other_id = NoteResponse.model_validate(other.json()).id
+
+    owner_id = await _owner_id(auth_client)
+    assert await _count_tag_name(db_engine, owner_id, "work") == 1
+
+    cleanup_finished = asyncio.Event()
+    original_lock = SqlNotesRepository._lock_tags_for_sync
+    original_delete = SqlNotesRepository._delete_unused_tags
+
+    async def wait_for_cleanup_then_lock(
+        self: SqlNotesRepository,
+        owner_id: int,
+        names: list[str],
+        previous_tag_ids: set[int],
+    ) -> None:
+        if names:
+            await asyncio.wait_for(cleanup_finished.wait(), timeout=5)
+        await original_lock(self, owner_id, names, previous_tag_ids)
+
+    async def delete_then_signal(self: SqlNotesRepository, tag_ids: set[int]) -> None:
+        await original_delete(self, tag_ids)
+        if tag_ids:
+            cleanup_finished.set()
+
+    monkeypatch.setattr(
+        SqlNotesRepository, "_lock_tags_for_sync", wait_for_cleanup_then_lock
+    )
+    monkeypatch.setattr(SqlNotesRepository, "_delete_unused_tags", delete_then_signal)
+
+    attached, cleared = await asyncio.gather(
+        auth_client.patch(f"/notes/{other_id}", json={"tags": ["work"]}),
+        auth_client.patch(f"/notes/{keeper_id}", json={"tags": []}),
+    )
+    assert attached.status_code == 200
+    assert cleared.status_code == 200
+    assert NoteResponse.model_validate(attached.json()).tags == ["work"]
+    assert NoteResponse.model_validate(cleared.json()).tags == []
+
+    fetched_other = await auth_client.get(f"/notes/{other_id}")
+    fetched_keeper = await auth_client.get(f"/notes/{keeper_id}")
+    assert fetched_other.status_code == 200
+    assert fetched_keeper.status_code == 200
+    assert NoteResponse.model_validate(fetched_other.json()).tags == ["work"]
+    assert NoteResponse.model_validate(fetched_keeper.json()).tags == []
+    assert await _count_tag_name(db_engine, owner_id, "work") == 1
+
+
+async def test_concurrent_opposite_tag_swaps_do_not_500(
+    auth_client: AsyncClient,
+    db_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # openspec: owner-scoped-note-tags reuse-cleanup-race
+    first = await auth_client.post(
+        "/notes",
+        json=_note_body(title="First", tags=["alpha"]),
+    )
+    assert first.status_code == 201
+    first_id = NoteResponse.model_validate(first.json()).id
+
+    second = await auth_client.post(
+        "/notes",
+        json=_note_body(title="Second", tags=["beta"]),
+    )
+    assert second.status_code == 201
+    second_id = NoteResponse.model_validate(second.json()).id
+
+    owner_id = await _owner_id(auth_client)
+    assert await _count_tag_name(db_engine, owner_id, "alpha") == 1
+    assert await _count_tag_name(db_engine, owner_id, "beta") == 1
+
+    original_get = SqlNotesRepository._get_or_insert_tag
+
+    async def lookup_then_yield(
+        self: SqlNotesRepository, owner_id: int, name: str
+    ) -> TagsORM:
+        tag = await original_get(self, owner_id, name)
+        await asyncio.sleep(0.05)
+        return tag
+
+    monkeypatch.setattr(SqlNotesRepository, "_get_or_insert_tag", lookup_then_yield)
+
+    swapped_first, swapped_second = await asyncio.gather(
+        auth_client.patch(f"/notes/{first_id}", json={"tags": ["beta"]}),
+        auth_client.patch(f"/notes/{second_id}", json={"tags": ["alpha"]}),
+    )
+    assert swapped_first.status_code == 200
+    assert swapped_second.status_code == 200
+    assert NoteResponse.model_validate(swapped_first.json()).tags == ["beta"]
+    assert NoteResponse.model_validate(swapped_second.json()).tags == ["alpha"]
+
+    fetched_first = await auth_client.get(f"/notes/{first_id}")
+    fetched_second = await auth_client.get(f"/notes/{second_id}")
+    assert fetched_first.status_code == 200
+    assert fetched_second.status_code == 200
+    assert NoteResponse.model_validate(fetched_first.json()).tags == ["beta"]
+    assert NoteResponse.model_validate(fetched_second.json()).tags == ["alpha"]
+    assert await _count_tag_name(db_engine, owner_id, "alpha") == 1
+    assert await _count_tag_name(db_engine, owner_id, "beta") == 1
