@@ -1,6 +1,7 @@
 # openspec: t21-async-sqlalchemy 4.1
 # openspec: persist-note-tags 3.1
 # openspec: persist-note-tags 3.3
+# openspec: owner-scoped-note-tags 2.1
 from typing import Any
 
 import pytest
@@ -13,6 +14,7 @@ from app.modules.notes.models import NotesORM, TagsORM
 from app.modules.notes.repository import SqlNotesRepository
 from app.modules.notes.schemas import NoteResponse
 from app.modules.notes.types import NoteRecord, NoteUpdateDraft
+from app.modules.users.schemas import UserResponse
 
 
 def _note_body(
@@ -35,11 +37,21 @@ async def _count_rows(db_engine: AsyncEngine, table: type[NotesORM | TagsORM]) -
     return count
 
 
-async def _count_tag_name(db_engine: AsyncEngine, name: str) -> int:
+async def _owner_id(client: AsyncClient) -> int:
+    # openspec: owner-scoped-note-tags 2.1
+    response = await client.get("/user/me")
+    assert response.status_code == 200
+    return UserResponse.model_validate(response.json()).id
+
+
+async def _count_tag_name(db_engine: AsyncEngine, owner_id: int, name: str) -> int:
     # openspec: persist-note-tags 3.1
+    # openspec: owner-scoped-note-tags 2.1
     async with AsyncSession(db_engine) as session:
         count = await session.scalar(
-            select(func.count()).select_from(TagsORM).where(TagsORM.name == name)
+            select(func.count())
+            .select_from(TagsORM)
+            .where(TagsORM.owner_id == owner_id, TagsORM.name == name)
         )
     assert isinstance(count, int)
     return count
@@ -193,6 +205,7 @@ async def test_full_replace_swaps_the_names(
 ) -> None:
     # openspec: persist-note-tags 3.1
     # openspec: persist-note-tags 3.3
+    # openspec: owner-scoped-note-tags 2.1
     created = await auth_client.post("/notes", json=_note_body(tags=["work"]))
     assert created.status_code == 201
     note = NoteResponse.model_validate(created.json())
@@ -207,8 +220,9 @@ async def test_full_replace_swaps_the_names(
     fetched = await auth_client.get(f"/notes/{note.id}")
     assert fetched.status_code == 200
     assert NoteResponse.model_validate(fetched.json()).tags == ["home"]
-    assert await _count_tag_name(db_engine, "work") == 0
-    assert await _count_tag_name(db_engine, "home") == 1
+    owner_id = await _owner_id(auth_client)
+    assert await _count_tag_name(db_engine, owner_id, "work") == 0
+    assert await _count_tag_name(db_engine, owner_id, "home") == 1
 
 
 async def test_full_replace_without_tags_clears_them(auth_client: AsyncClient) -> None:
@@ -232,6 +246,7 @@ async def test_two_notes_share_one_name(
     auth_client: AsyncClient, db_engine: AsyncEngine
 ) -> None:
     # openspec: persist-note-tags 3.1
+    # openspec: owner-scoped-note-tags 2.1
     created_ids: list[int] = []
     for title in ("One", "Two"):
         created = await auth_client.post(
@@ -246,13 +261,43 @@ async def test_two_notes_share_one_name(
     tags_by_id = {row["id"]: row["tags"] for row in listed.json()}
     assert tags_by_id[created_ids[0]] == ["work"]
     assert tags_by_id[created_ids[1]] == ["work"]
-    assert await _count_tag_name(db_engine, "work") == 1
+    assert await _count_tag_name(db_engine, await _owner_id(auth_client), "work") == 1
+
+
+async def test_two_users_store_the_same_name_independently(
+    auth_client: AsyncClient,
+    other_auth_client: AsyncClient,
+    db_engine: AsyncEngine,
+) -> None:
+    # openspec: owner-scoped-note-tags 2.1
+    mine = await auth_client.post("/notes", json=_note_body(tags=["work"]))
+    assert mine.status_code == 201
+    my_note = NoteResponse.model_validate(mine.json())
+    assert my_note.tags == ["work"]
+
+    theirs = await other_auth_client.post("/notes", json=_note_body(tags=["work"]))
+    assert theirs.status_code == 201
+    their_note = NoteResponse.model_validate(theirs.json())
+    assert their_note.tags == ["work"]
+
+    my_owner_id = await _owner_id(auth_client)
+    their_owner_id = await _owner_id(other_auth_client)
+    assert my_owner_id != their_owner_id
+    assert await _count_tag_name(db_engine, my_owner_id, "work") == 1
+    assert await _count_tag_name(db_engine, their_owner_id, "work") == 1
 
 
 async def test_unique_name_conflict_reuses_the_existing_row(
-    auth_client: AsyncClient, db_engine: AsyncEngine
+    auth_client: AsyncClient,
+    other_auth_client: AsyncClient,
+    db_engine: AsyncEngine,
 ) -> None:
     # openspec: persist-note-tags 3.1
+    # openspec: owner-scoped-note-tags 2.1
+    owner_id = await _owner_id(auth_client)
+    other_owner_id = await _owner_id(other_auth_client)
+    async with AsyncSession(db_engine) as session, session.begin():
+        session.add(TagsORM(name="race", owner_id=other_owner_id))
     factory = async_sessionmaker(db_engine, expire_on_commit=False)
     inserted = False
     real_scalar = AsyncSession.scalar
@@ -268,10 +313,11 @@ async def test_unique_name_conflict_reuses_the_existing_row(
             and found is None
             and "tags" in statement_text
             and "name" in statement_text
+            and "owner_id" in statement_text
         ):
             inserted = True
             async with factory() as winner, winner.begin():
-                winner.add(TagsORM(name="race"))
+                winner.add(TagsORM(name="race", owner_id=owner_id))
             return None
         return found
 
@@ -285,7 +331,8 @@ async def test_unique_name_conflict_reuses_the_existing_row(
     assert inserted
     assert created.status_code == 201
     assert created.json()["tags"] == ["race"]
-    assert await _count_tag_name(db_engine, "race") == 1
+    assert await _count_tag_name(db_engine, owner_id, "race") == 1
+    assert await _count_tag_name(db_engine, other_owner_id, "race") == 1
 
 
 async def test_whitespace_only_tag_is_rejected_and_creates_no_note(
@@ -315,6 +362,7 @@ async def test_another_note_keeps_the_name(
     auth_client: AsyncClient, db_engine: AsyncEngine
 ) -> None:
     # openspec: persist-note-tags 3.3
+    # openspec: owner-scoped-note-tags 2.1
     created_ids: list[int] = []
     for title in ("One", "Two"):
         created = await auth_client.post(
@@ -334,7 +382,7 @@ async def test_another_note_keeps_the_name(
     fetched = await auth_client.get(f"/notes/{created_ids[1]}")
     assert fetched.status_code == 200
     assert NoteResponse.model_validate(fetched.json()).tags == ["work"]
-    assert await _count_tag_name(db_engine, "work") == 1
+    assert await _count_tag_name(db_engine, await _owner_id(auth_client), "work") == 1
 
 
 async def test_another_users_link_keeps_the_name(
@@ -343,6 +391,8 @@ async def test_another_users_link_keeps_the_name(
     db_engine: AsyncEngine,
 ) -> None:
     # openspec: persist-note-tags 3.3
+    # openspec: owner-scoped-note-tags 2.1
+    # openspec: owner-scoped-note-tags 2.2
     mine = await auth_client.post("/notes", json=_note_body(tags=["work"]))
     assert mine.status_code == 201
     my_note = NoteResponse.model_validate(mine.json())
@@ -351,6 +401,12 @@ async def test_another_users_link_keeps_the_name(
     assert theirs.status_code == 201
     their_note = NoteResponse.model_validate(theirs.json())
 
+    my_owner_id = await _owner_id(auth_client)
+    their_owner_id = await _owner_id(other_auth_client)
+    assert await _count_tag_name(db_engine, my_owner_id, "work") == 1
+    assert await _count_tag_name(db_engine, their_owner_id, "work") == 1
+    assert await _count_rows(db_engine, TagsORM) == 2
+
     cleared = await auth_client.patch(f"/notes/{my_note.id}", json={"tags": []})
     assert cleared.status_code == 200
     assert NoteResponse.model_validate(cleared.json()).tags == []
@@ -358,7 +414,8 @@ async def test_another_users_link_keeps_the_name(
     fetched = await other_auth_client.get(f"/notes/{their_note.id}")
     assert fetched.status_code == 200
     assert NoteResponse.model_validate(fetched.json()).tags == ["work"]
-    assert await _count_tag_name(db_engine, "work") == 1
+    assert await _count_tag_name(db_engine, their_owner_id, "work") == 1
+    assert await _count_tag_name(db_engine, my_owner_id, "work") == 0
 
 
 async def test_a_failed_replace_keeps_the_previous_tags(
@@ -367,6 +424,7 @@ async def test_a_failed_replace_keeps_the_previous_tags(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # openspec: persist-note-tags 3.3
+    # openspec: owner-scoped-note-tags 2.1
     created = await auth_client.post("/notes", json=_note_body(tags=["work"]))
     assert created.status_code == 201
     note = NoteResponse.model_validate(created.json())
@@ -390,20 +448,21 @@ async def test_a_failed_replace_keeps_the_previous_tags(
     fetched = await auth_client.get(f"/notes/{note.id}")
     assert fetched.status_code == 200
     assert NoteResponse.model_validate(fetched.json()).tags == ["work"]
-    assert await _count_tag_name(db_engine, "home") == 0
+    assert await _count_tag_name(db_engine, await _owner_id(auth_client), "home") == 0
 
 
 async def test_deleting_the_only_note_removes_the_name(
     auth_client: AsyncClient, db_engine: AsyncEngine
 ) -> None:
     # openspec: persist-note-tags 3.3
+    # openspec: owner-scoped-note-tags 2.1
     created = await auth_client.post("/notes", json=_note_body(tags=["work"]))
     assert created.status_code == 201
     note = NoteResponse.model_validate(created.json())
 
     deleted = await auth_client.delete(f"/notes/{note.id}")
     assert deleted.status_code == 204
-    assert await _count_tag_name(db_engine, "work") == 0
+    assert await _count_tag_name(db_engine, await _owner_id(auth_client), "work") == 0
 
 
 async def test_deleting_a_note_keeps_another_users_name(
@@ -412,6 +471,8 @@ async def test_deleting_a_note_keeps_another_users_name(
     db_engine: AsyncEngine,
 ) -> None:
     # openspec: persist-note-tags 3.3
+    # openspec: owner-scoped-note-tags 2.1
+    # openspec: owner-scoped-note-tags 2.2
     mine = await auth_client.post("/notes", json=_note_body(tags=["work"]))
     assert mine.status_code == 201
     my_note = NoteResponse.model_validate(mine.json())
@@ -420,10 +481,17 @@ async def test_deleting_a_note_keeps_another_users_name(
     assert theirs.status_code == 201
     their_note = NoteResponse.model_validate(theirs.json())
 
+    my_owner_id = await _owner_id(auth_client)
+    their_owner_id = await _owner_id(other_auth_client)
+    assert await _count_tag_name(db_engine, my_owner_id, "work") == 1
+    assert await _count_tag_name(db_engine, their_owner_id, "work") == 1
+    assert await _count_rows(db_engine, TagsORM) == 2
+
     deleted = await auth_client.delete(f"/notes/{my_note.id}")
     assert deleted.status_code == 204
 
     fetched = await other_auth_client.get(f"/notes/{their_note.id}")
     assert fetched.status_code == 200
     assert NoteResponse.model_validate(fetched.json()).tags == ["work"]
-    assert await _count_tag_name(db_engine, "work") == 1
+    assert await _count_tag_name(db_engine, their_owner_id, "work") == 1
+    assert await _count_tag_name(db_engine, my_owner_id, "work") == 0

@@ -4,6 +4,7 @@
 # openspec: persist-note-tags 1.3
 # openspec: persist-note-tags 3.1
 # openspec: persist-note-tags 3.3
+# openspec: owner-scoped-note-tags 2.1
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from typing import Protocol
@@ -83,22 +84,24 @@ class SqlNotesRepository:
 
     async def add_note(self, user_id: int, draft: NoteDraft) -> NoteRecord:
         # openspec: persist-note-tags 3.1
+        # openspec: owner-scoped-note-tags 2.1
         with catch_storage_error():
             note = NotesORM(title=draft.title, content=draft.content, owner_id=user_id)
             self.session.add(note)
             await self.session.flush()
-            await self._sync_tags(note.id, draft.tags)
+            await self._sync_tags(note.id, note.owner_id, draft.tags)
 
             return await self._load_owned_note(note.id, user_id)
 
     async def update_note(self, user_id: int, draft: NoteUpdateDraft) -> NoteRecord:
         # openspec: persist-note-tags 3.1
+        # openspec: owner-scoped-note-tags 2.1
         with catch_storage_error():
             note = await self._owned_note(draft.id, user_id)
             note.title = draft.title
             note.content = draft.content
             await self.session.flush()
-            await self._sync_tags(note.id, draft.tags)
+            await self._sync_tags(note.id, note.owner_id, draft.tags)
 
             return await self._load_owned_note(note.id, user_id)
 
@@ -107,6 +110,7 @@ class SqlNotesRepository:
     ) -> NoteRecord:
         # openspec: persist-note-tags 3.1
         # openspec: persist-note-tags 3.2
+        # openspec: owner-scoped-note-tags 2.1
         with catch_storage_error():
             note = await self._owned_note(id, user_id)
 
@@ -118,7 +122,7 @@ class SqlNotesRepository:
 
             await self.session.flush()
             if draft_fields.tags is not None:
-                await self._sync_tags(note.id, draft_fields.tags)
+                await self._sync_tags(note.id, note.owner_id, draft_fields.tags)
 
             return await self._load_owned_note(note.id, user_id)
 
@@ -167,9 +171,10 @@ class SqlNotesRepository:
 
         return records[0]
 
-    async def _sync_tags(self, note_id: int, names: list[str]) -> None:
+    async def _sync_tags(self, note_id: int, owner_id: int, names: list[str]) -> None:
         # openspec: persist-note-tags 3.1
         # openspec: persist-note-tags 3.3
+        # openspec: owner-scoped-note-tags 2.1
         previous_tag_ids = set(
             await self.session.scalars(
                 select(TagsToNoteORM.tag_id).where(TagsToNoteORM.note_id == note_id)
@@ -177,7 +182,7 @@ class SqlNotesRepository:
         )
         tag_ids: list[int] = []
         for name in names:
-            tag_ids.append((await self._get_or_insert_tag(name)).id)
+            tag_ids.append((await self._get_or_insert_tag(owner_id, name)).id)
 
         if tag_ids:
             await self.session.execute(
@@ -205,6 +210,7 @@ class SqlNotesRepository:
 
     async def _delete_unused_tags(self, tag_ids: set[int]) -> None:
         # openspec: persist-note-tags 3.3
+        # openspec: owner-scoped-note-tags 2.2
         if not tag_ids:
             return
 
@@ -219,22 +225,29 @@ class SqlNotesRepository:
 
         await self.session.execute(delete(TagsORM).where(TagsORM.id.in_(unused)))
 
-    async def _get_or_insert_tag(self, name: str) -> TagsORM:
+    async def _get_or_insert_tag(self, owner_id: int, name: str) -> TagsORM:
         # openspec: persist-note-tags 3.1
+        # openspec: owner-scoped-note-tags 2.1
         existing = await self.session.scalar(
-            select(TagsORM).where(TagsORM.name == name)
+            select(TagsORM).where(
+                TagsORM.owner_id == owner_id,
+                TagsORM.name == name,
+            )
         )
         if existing is not None:
             return existing
 
         try:
             async with self.session.begin_nested():
-                tag = TagsORM(name=name)
+                tag = TagsORM(name=name, owner_id=owner_id)
                 self.session.add(tag)
                 await self.session.flush()
         except IntegrityError:
             conflict = await self.session.scalar(
-                select(TagsORM).where(TagsORM.name == name)
+                select(TagsORM).where(
+                    TagsORM.owner_id == owner_id,
+                    TagsORM.name == name,
+                )
             )
             if conflict is None:
                 raise
