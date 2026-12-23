@@ -5,6 +5,7 @@
 # openspec: persist-note-tags 3.1
 # openspec: persist-note-tags 3.3
 # openspec: owner-scoped-note-tags 2.1
+# openspec: owner-scoped-note-tags final-review
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from typing import Protocol
@@ -211,8 +212,16 @@ class SqlNotesRepository:
     async def _delete_unused_tags(self, tag_ids: set[int]) -> None:
         # openspec: persist-note-tags 3.3
         # openspec: owner-scoped-note-tags 2.2
+        # openspec: owner-scoped-note-tags final-review
         if not tag_ids:
             return
+
+        await self.session.execute(
+            select(TagsORM.id)
+            .where(TagsORM.id.in_(tag_ids))
+            .order_by(TagsORM.id)
+            .with_for_update()
+        )
 
         still_linked = set(
             await self.session.scalars(

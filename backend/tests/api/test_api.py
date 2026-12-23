@@ -2,6 +2,8 @@
 # openspec: persist-note-tags 3.1
 # openspec: persist-note-tags 3.3
 # openspec: owner-scoped-note-tags 2.1
+# openspec: owner-scoped-note-tags final-review
+import asyncio
 from typing import Any
 
 import pytest
@@ -495,3 +497,40 @@ async def test_deleting_a_note_keeps_another_users_name(
     assert NoteResponse.model_validate(fetched.json()).tags == ["work"]
     assert await _count_tag_name(db_engine, their_owner_id, "work") == 1
     assert await _count_tag_name(db_engine, my_owner_id, "work") == 0
+
+
+async def test_concurrent_last_link_clears_remove_the_unused_tag(
+    auth_client: AsyncClient,
+    db_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # openspec: owner-scoped-note-tags final-review
+    created_ids: list[int] = []
+    for title in ("One", "Two"):
+        created = await auth_client.post(
+            "/notes",
+            json=_note_body(title=title, tags=["work"]),
+        )
+        assert created.status_code == 201
+        created_ids.append(NoteResponse.model_validate(created.json()).id)
+
+    owner_id = await _owner_id(auth_client)
+    assert await _count_tag_name(db_engine, owner_id, "work") == 1
+
+    barrier = asyncio.Barrier(2)
+    original = SqlNotesRepository._delete_unused_tags
+
+    async def wait_then_delete(self: SqlNotesRepository, tag_ids: set[int]) -> None:
+        if tag_ids:
+            await asyncio.wait_for(barrier.wait(), timeout=5)
+        await original(self, tag_ids)
+
+    monkeypatch.setattr(SqlNotesRepository, "_delete_unused_tags", wait_then_delete)
+
+    first, second = await asyncio.gather(
+        auth_client.patch(f"/notes/{created_ids[0]}", json={"tags": []}),
+        auth_client.patch(f"/notes/{created_ids[1]}", json={"tags": []}),
+    )
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert await _count_tag_name(db_engine, owner_id, "work") == 0
