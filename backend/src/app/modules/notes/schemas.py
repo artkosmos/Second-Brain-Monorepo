@@ -1,13 +1,29 @@
 # openspec: t03-feature-modules 2.2
+# openspec: persist-note-tags 1.1
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
-from app.modules.notes.drafts import NoteDraft, NotePatchDraft, NoteUpdateDraft
+from app.modules.notes.types import NoteDraft, NotePatchDraft, NoteUpdateDraft
 
-# Non-empty tag string after trimming whitespace.
-Tag = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+# Non-empty tag string. Trim and empty-after-trim live in normalize_tags.
+Tag = Annotated[str, StringConstraints(min_length=1)]
+
+
+def normalize_tags(tags: list[str]) -> list[str]:
+    # openspec: persist-note-tags 1.1
+    names = [tag.strip().lower() for tag in tags]
+    if any(name == "" for name in names):
+        raise ValueError("Tag is empty after trim")
+    return list(dict.fromkeys(names))
 
 
 class NoteCreate(BaseModel):
@@ -15,10 +31,15 @@ class NoteCreate(BaseModel):
 
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-    # tags: list[Tag] = Field(default_factory=list)
+    tags: list[Tag] = Field(default_factory=list)
+
+    @field_validator("tags")
+    @classmethod
+    def _normalize_tags(cls, tags: list[str]) -> list[str]:
+        return normalize_tags(tags)
 
     def to_draft(self) -> NoteDraft:
-        return NoteDraft(title=self.title, content=self.content)
+        return NoteDraft(title=self.title, content=self.content, tags=self.tags)
 
 
 class NoteResponse(BaseModel):
@@ -31,6 +52,12 @@ class NoteResponse(BaseModel):
     content: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     created_at: datetime
     updated_at: datetime
+    tags: list[Tag] = Field(default_factory=list)
+
+    @field_validator("tags")
+    @classmethod
+    def _normalize_tags(cls, tags: list[str]) -> list[str]:
+        return normalize_tags(tags)
 
 
 class NoteUpdate(NoteCreate):
@@ -40,7 +67,12 @@ class NoteUpdate(NoteCreate):
     """
 
     def to_update_draft(self, note_id: int) -> NoteUpdateDraft:
-        return NoteUpdateDraft(id=note_id, title=self.title, content=self.content)
+        return NoteUpdateDraft(
+            id=note_id,
+            title=self.title,
+            content=self.content,
+            tags=self.tags,
+        )
 
 
 class NotePatch(BaseModel):
@@ -55,7 +87,14 @@ class NotePatch(BaseModel):
     content: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None
     ) = None
-    # tags: list[Tag] | None = None
+    tags: list[Tag] | None = None
+
+    @field_validator("tags")
+    @classmethod
+    def _normalize_tags(cls, tags: list[str] | None) -> list[str] | None:
+        if tags is None:
+            return None
+        return normalize_tags(tags)
 
     @model_validator(mode="after")
     def at_least_one_field(self) -> NotePatch:
@@ -72,4 +111,5 @@ class NotePatch(BaseModel):
         return NotePatchDraft(
             title=data.get("title"),
             content=data.get("content"),
+            tags=data.get("tags"),
         )

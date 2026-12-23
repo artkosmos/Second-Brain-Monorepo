@@ -1,6 +1,8 @@
 # openspec: t03-feature-modules 3.1
 # openspec: t21-async-sqlalchemy 2.1
+# openspec: persist-note-tags 3.1
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from types import TracebackType
 from typing import cast
 
@@ -8,10 +10,14 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import NotFoundError
-from app.modules.notes.drafts import NoteDraft, NotePatchDraft, NoteUpdateDraft
-from app.modules.notes.models import NotesORM
 from app.modules.notes.repository import NotesRepository
 from app.modules.notes.service import NotesService
+from app.modules.notes.types import (
+    NoteDraft,
+    NotePatchDraft,
+    NoteRecord,
+    NoteUpdateDraft,
+)
 
 
 @dataclass
@@ -39,32 +45,46 @@ class FakeSession:
         return _Begin(self.events)
 
 
+def _saved_note(title: str, content: str, owner_id: int) -> NoteRecord:
+    # openspec: persist-note-tags 3.1
+    now = datetime.now(UTC)
+    return NoteRecord(
+        id=1,
+        title=title,
+        content=content,
+        owner_id=owner_id,
+        created_at=now,
+        updated_at=now,
+        tags=[],
+    )
+
+
 class FakeNotesRepository:
     def __init__(self, calls: list[str], error: Exception | None = None) -> None:
         self.calls = calls
         self.error = error
 
-    async def get_notes(self, user_id: int) -> list[NotesORM]:
+    async def get_notes(self, user_id: int) -> list[NoteRecord]:
         return []
 
-    async def get_note_by_id(self, id: int, user_id: int) -> NotesORM:
+    async def get_note_by_id(self, id: int, user_id: int) -> NoteRecord:
         raise NotFoundError(f"Note with id {id} was not found")
 
-    async def add_note(self, user_id: int, draft: NoteDraft) -> NotesORM:
+    async def add_note(self, user_id: int, draft: NoteDraft) -> NoteRecord:
         self.calls.append("add_note")
         if self.error is not None:
             raise self.error
-        return NotesORM(title=draft.title, content=draft.content, owner_id=user_id)
+        return _saved_note(draft.title, draft.content, user_id)
 
-    async def update_note(self, user_id: int, draft: NoteUpdateDraft) -> NotesORM:
+    async def update_note(self, user_id: int, draft: NoteUpdateDraft) -> NoteRecord:
         self.calls.append("update_note")
         if self.error is not None:
             raise self.error
-        return NotesORM(title=draft.title, content=draft.content, owner_id=user_id)
+        return _saved_note(draft.title, draft.content, user_id)
 
     async def patch_update_note(
         self, user_id: int, id: int, draft_fields: NotePatchDraft
-    ) -> NotesORM:
+    ) -> NoteRecord:
         raise NotFoundError(f"Note with id {id} was not found")
 
     async def delete_note(self, user_id: int, id: int) -> None:

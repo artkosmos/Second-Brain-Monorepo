@@ -20,10 +20,10 @@ from app.main import create_app
 from app.modules.auth.models import RefreshTokensORM
 from app.modules.auth.repository import SqlRefreshTokensRepository
 from app.modules.auth.service import AuthService
-from app.modules.notes.drafts import NoteDraft
 from app.modules.notes.models import NotesORM
 from app.modules.notes.repository import SqlNotesRepository
 from app.modules.notes.service import NotesService
+from app.modules.notes.types import NoteDraft
 from app.modules.users.models import UsersORM
 from app.modules.users.repository import SqlUsersRepository
 
