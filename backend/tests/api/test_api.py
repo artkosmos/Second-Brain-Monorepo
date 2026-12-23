@@ -4,6 +4,7 @@
 # openspec: owner-scoped-note-tags 2.1
 # openspec: owner-scoped-note-tags final-review
 # openspec: owner-scoped-note-tags reuse-cleanup-race
+# openspec: owner-scoped-note-tags insert-order-deadlock
 import asyncio
 import contextlib
 from typing import Any
@@ -11,7 +12,8 @@ from typing import Any
 import pytest
 from httpx2 import AsyncClient, Response
 from pydantic import TypeAdapter
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.modules.notes.models import NotesORM, TagsORM
@@ -176,6 +178,7 @@ async def test_other_user_cannot_read_a_tagged_note(
     other_auth_client: AsyncClient,
 ) -> None:
     # openspec: persist-note-tags 3.1
+    # openspec: owner-scoped-note-tags insert-order-deadlock
     created = await auth_client.post("/notes", json=_note_body(tags=["work"]))
     assert created.status_code == 201
     note = NoteResponse.model_validate(created.json())
@@ -731,6 +734,7 @@ async def test_concurrent_opposite_tag_swaps_do_not_500(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # openspec: owner-scoped-note-tags reuse-cleanup-race
+    # openspec: owner-scoped-note-tags insert-order-deadlock
     first = await auth_client.post(
         "/notes",
         json=_note_body(title="First", tags=["alpha"]),
@@ -749,16 +753,19 @@ async def test_concurrent_opposite_tag_swaps_do_not_500(
     assert await _count_tag_name(db_engine, owner_id, "alpha") == 1
     assert await _count_tag_name(db_engine, owner_id, "beta") == 1
 
-    original_get = SqlNotesRepository._get_or_insert_tag
+    barrier = asyncio.Barrier(2)
+    original_lock = SqlNotesRepository._lock_tags_for_sync
 
-    async def lookup_then_yield(
-        self: SqlNotesRepository, owner_id: int, name: str
-    ) -> TagsORM:
-        tag = await original_get(self, owner_id, name)
-        await asyncio.sleep(0.05)
-        return tag
+    async def wait_then_lock(
+        self: SqlNotesRepository,
+        owner_id: int,
+        names: list[str],
+        previous_tag_ids: set[int],
+    ) -> None:
+        await asyncio.wait_for(barrier.wait(), timeout=5)
+        await original_lock(self, owner_id, names, previous_tag_ids)
 
-    monkeypatch.setattr(SqlNotesRepository, "_get_or_insert_tag", lookup_then_yield)
+    monkeypatch.setattr(SqlNotesRepository, "_lock_tags_for_sync", wait_then_lock)
 
     swapped_first, swapped_second = await asyncio.gather(
         auth_client.patch(f"/notes/{first_id}", json={"tags": ["beta"]}),
@@ -777,3 +784,143 @@ async def test_concurrent_opposite_tag_swaps_do_not_500(
     assert NoteResponse.model_validate(fetched_second.json()).tags == ["alpha"]
     assert await _count_tag_name(db_engine, owner_id, "alpha") == 1
     assert await _count_tag_name(db_engine, owner_id, "beta") == 1
+
+
+async def test_concurrent_reverse_order_absent_tag_inserts_do_not_500(
+    auth_client: AsyncClient,
+    db_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # openspec: owner-scoped-note-tags insert-order-deadlock
+    first = await auth_client.post(
+        "/notes",
+        json=_note_body(title="First", tags=[]),
+    )
+    assert first.status_code == 201
+    first_id = NoteResponse.model_validate(first.json()).id
+
+    second = await auth_client.post(
+        "/notes",
+        json=_note_body(title="Second", tags=[]),
+    )
+    assert second.status_code == 201
+    second_id = NoteResponse.model_validate(second.json()).id
+
+    owner_id = await _owner_id(auth_client)
+    assert await _count_tag_name(db_engine, owner_id, "alpha") == 0
+    assert await _count_tag_name(db_engine, owner_id, "beta") == 0
+
+    lock_barrier = asyncio.Barrier(2)
+    insert_barrier = asyncio.Barrier(2)
+    original_lock = SqlNotesRepository._lock_tags_for_sync
+    original_get = SqlNotesRepository._get_or_insert_tag
+    inserts_by_repo: dict[int, int] = {}
+
+    async def wait_then_lock(
+        self: SqlNotesRepository,
+        owner_id: int,
+        names: list[str],
+        previous_tag_ids: set[int],
+    ) -> None:
+        await asyncio.wait_for(lock_barrier.wait(), timeout=5)
+        await original_lock(self, owner_id, names, previous_tag_ids)
+
+    async def insert_then_wait_for_peer(
+        self: SqlNotesRepository, owner_id: int, name: str
+    ) -> TagsORM:
+        inserts_by_repo[id(self)] = inserts_by_repo.get(id(self), 0) + 1
+        if inserts_by_repo[id(self)] == 1:
+            insert_task = asyncio.create_task(original_get(self, owner_id, name))
+            await asyncio.wait_for(insert_barrier.wait(), timeout=5)
+            return await insert_task
+        return await original_get(self, owner_id, name)
+
+    monkeypatch.setattr(SqlNotesRepository, "_lock_tags_for_sync", wait_then_lock)
+    monkeypatch.setattr(
+        SqlNotesRepository, "_get_or_insert_tag", insert_then_wait_for_peer
+    )
+
+    first_write, second_write = await asyncio.gather(
+        auth_client.patch(f"/notes/{first_id}", json={"tags": ["alpha", "beta"]}),
+        auth_client.patch(f"/notes/{second_id}", json={"tags": ["beta", "alpha"]}),
+    )
+    assert first_write.status_code == 200
+    assert second_write.status_code == 200
+    assert NoteResponse.model_validate(first_write.json()).tags == ["alpha", "beta"]
+    assert NoteResponse.model_validate(second_write.json()).tags == ["alpha", "beta"]
+
+    fetched_first = await auth_client.get(f"/notes/{first_id}")
+    fetched_second = await auth_client.get(f"/notes/{second_id}")
+    assert fetched_first.status_code == 200
+    assert fetched_second.status_code == 200
+    assert NoteResponse.model_validate(fetched_first.json()).tags == ["alpha", "beta"]
+    assert NoteResponse.model_validate(fetched_second.json()).tags == ["alpha", "beta"]
+    assert await _count_tag_name(db_engine, owner_id, "alpha") == 1
+    assert await _count_tag_name(db_engine, owner_id, "beta") == 1
+
+
+async def test_tag_insert_retries_until_row_is_locked_or_inserted(
+    auth_client: AsyncClient,
+    db_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # openspec: owner-scoped-note-tags insert-order-deadlock
+    owner_id = await _owner_id(auth_client)
+    factory = async_sessionmaker(db_engine, expire_on_commit=False)
+    original_locked = SqlNotesRepository._locked_tag
+    lookups = 0
+
+    async def churn_then_lock(
+        self: SqlNotesRepository, owner_id: int, name: str
+    ) -> TagsORM | None:
+        nonlocal lookups
+        lookups += 1
+        if lookups <= 8:
+            if lookups % 2 == 1:
+                async with factory() as winner, winner.begin():
+                    winner.add(TagsORM(name=name, owner_id=owner_id))
+                return None
+            async with factory() as cleaner, cleaner.begin():
+                await cleaner.execute(
+                    delete(TagsORM).where(
+                        TagsORM.owner_id == owner_id,
+                        TagsORM.name == name,
+                    )
+                )
+            return None
+        return await original_locked(self, owner_id, name)
+
+    monkeypatch.setattr(SqlNotesRepository, "_locked_tag", churn_then_lock)
+
+    created = await auth_client.post("/notes", json=_note_body(tags=["churn"]))
+    assert lookups > 6
+    assert created.status_code == 201
+    assert NoteResponse.model_validate(created.json()).tags == ["churn"]
+    assert await _count_tag_name(db_engine, owner_id, "churn") == 1
+
+
+async def test_tag_insert_reraises_non_unique_integrity_error(
+    db_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # openspec: owner-scoped-note-tags insert-order-deadlock
+    factory = async_sessionmaker(db_engine, expire_on_commit=False)
+    original_locked = SqlNotesRepository._locked_tag
+    lookups = 0
+
+    async def stop_unbounded_retry(
+        self: SqlNotesRepository, owner_id: int, name: str
+    ) -> TagsORM | None:
+        nonlocal lookups
+        lookups += 1
+        if lookups > 3:
+            raise AssertionError("retried a non-unique integrity error")
+        return await original_locked(self, owner_id, name)
+
+    monkeypatch.setattr(SqlNotesRepository, "_locked_tag", stop_unbounded_retry)
+
+    async with factory() as session:
+        repo = SqlNotesRepository(session)
+        with pytest.raises(IntegrityError) as raised:
+            await repo._get_or_insert_tag(owner_id=2_147_483_647, name="ghost")
+    assert "tags_owner_id_fkey" in str(raised.value)

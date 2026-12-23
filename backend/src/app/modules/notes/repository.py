@@ -7,6 +7,7 @@
 # openspec: owner-scoped-note-tags 2.1
 # openspec: owner-scoped-note-tags final-review
 # openspec: owner-scoped-note-tags reuse-cleanup-race
+# openspec: owner-scoped-note-tags insert-order-deadlock
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from typing import Protocol
@@ -24,6 +25,26 @@ from app.modules.notes.types import (
     NoteRecord,
     NoteUpdateDraft,
 )
+
+_TAG_OWNER_NAME_UNIQUE = "tags_owner_id_name_key"
+
+
+def _is_tag_owner_name_unique_conflict(error: IntegrityError) -> bool:
+    # openspec: owner-scoped-note-tags insert-order-deadlock
+    pending: list[BaseException | None] = [error, error.orig]
+    seen: set[int] = set()
+    while pending:
+        current = pending.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        if getattr(current, "constraint_name", None) == _TAG_OWNER_NAME_UNIQUE:
+            return True
+        pending.append(current.__cause__)
+        orig = getattr(current, "orig", None)
+        if isinstance(orig, BaseException):
+            pending.append(orig)
+    return False
 
 
 class NotesRepository(Protocol):
@@ -178,6 +199,7 @@ class SqlNotesRepository:
         # openspec: persist-note-tags 3.3
         # openspec: owner-scoped-note-tags 2.1
         # openspec: owner-scoped-note-tags reuse-cleanup-race
+        # openspec: owner-scoped-note-tags insert-order-deadlock
         previous_tag_ids = set(
             await self.session.scalars(
                 select(TagsToNoteORM.tag_id).where(TagsToNoteORM.note_id == note_id)
@@ -185,7 +207,9 @@ class SqlNotesRepository:
         )
         await self._lock_tags_for_sync(owner_id, names, previous_tag_ids)
         tag_ids: list[int] = []
-        for name in names:
+        # Insert missing names in sorted order so concurrent reverse-order
+        # writes take unique-index locks in the same sequence.
+        for name in sorted(names):
             tag_ids.append((await self._get_or_insert_tag(owner_id, name)).id)
 
         if tag_ids:
@@ -271,8 +295,12 @@ class SqlNotesRepository:
         # openspec: persist-note-tags 3.1
         # openspec: owner-scoped-note-tags 2.1
         # openspec: owner-scoped-note-tags reuse-cleanup-race
-        last_conflict: IntegrityError | None = None
-        for _ in range(3):
+        # openspec: owner-scoped-note-tags insert-order-deadlock
+        # Retry until a row is locked or inserted. A unique conflict on
+        # tags_owner_id_name_key whose locked reload finds no row means
+        # cleanup deleted the winner; try again instead of stopping after a
+        # fixed attempt count. Other integrity errors are re-raised.
+        while True:
             existing = await self._locked_tag(owner_id, name)
             if existing is not None:
                 return existing
@@ -282,15 +310,12 @@ class SqlNotesRepository:
                     tag = TagsORM(name=name, owner_id=owner_id)
                     self.session.add(tag)
                     await self.session.flush()
-            except IntegrityError as conflict_error:
-                last_conflict = conflict_error
+            except IntegrityError as error:
+                if not _is_tag_owner_name_unique_conflict(error):
+                    raise
                 conflict = await self._locked_tag(owner_id, name)
                 if conflict is not None:
                     return conflict
                 continue
 
             return tag
-
-        if last_conflict is not None:
-            raise last_conflict
-        raise RuntimeError("tag insert did not produce a row")
