@@ -1,0 +1,26 @@
+name: Render deploy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Trigger Render deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render deploy
+        env:
+          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          # Value is the Render deploy hook URL. Missing secret fails the job.
+          if [ -z "${RENDER_DEPLOY_HOOK}" ]; then
+            echo "::error::Repository secret RENDER_DEPLOY_HOOK is not set."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error --request POST "${RENDER_DEPLOY_HOOK}"
