@@ -25,7 +25,10 @@ Work in: [REPO_ROOT].
   Markdown files and never copy the spec into code.
 - Tests: [TEST_POLICY]
 - Run the verification the task names.
-- Commit with a short description of what changed.
+- Commit in English with one message for what changed (see
+  [REPO_ROOT]/.cursor/skills/commit-message/SKILL.md). No section numbers or
+  task IDs in the message text; OpenSpec trailers come after a blank line when
+  this step needs them.
 - If anything is unclear or needs a decision with several valid answers, stop
   and report NEEDS_CONTEXT or BLOCKED. Do not guess.
 
