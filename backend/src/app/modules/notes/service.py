@@ -7,8 +7,13 @@ from typing import TypeVar
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.notes.drafts import NoteDraft, NotePatchDraft, NoteUpdateDraft
-from app.modules.notes.repository import NoteRecord, NotesRepository
+from app.modules.notes.repository import NotesRepository
+from app.modules.notes.types import (
+    NoteDraft,
+    NotePatchDraft,
+    NoteRecord,
+    NoteUpdateDraft,
+)
 
 T = TypeVar("T")
 

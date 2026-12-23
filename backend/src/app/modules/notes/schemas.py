@@ -12,10 +12,10 @@ from pydantic import (
     model_validator,
 )
 
-from app.modules.notes.drafts import NoteDraft, NotePatchDraft, NoteUpdateDraft
+from app.modules.notes.types import NoteDraft, NotePatchDraft, NoteUpdateDraft
 
-# Non-empty tag string after trimming whitespace.
-Tag = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+# Non-empty tag string. Trim and empty-after-trim live in normalize_tags.
+Tag = Annotated[str, StringConstraints(min_length=1)]
 
 
 def normalize_tags(tags: list[str]) -> list[str]:
@@ -23,7 +23,7 @@ def normalize_tags(tags: list[str]) -> list[str]:
     names = [tag.strip().lower() for tag in tags]
     if any(name == "" for name in names):
         raise ValueError("Tag is empty after trim")
-    return sorted(set(names))
+    return list(dict.fromkeys(names))
 
 
 class NoteCreate(BaseModel):

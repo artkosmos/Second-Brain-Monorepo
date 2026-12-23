@@ -6,7 +6,6 @@
 # openspec: persist-note-tags 3.3
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
-from datetime import datetime
 from typing import Protocol
 
 from sqlalchemy import ColumnElement, delete, select
@@ -15,20 +14,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import catch_storage_error, raise_not_found_note_error
-from app.modules.notes.drafts import NoteDraft, NotePatchDraft, NoteUpdateDraft
 from app.modules.notes.models import NotesORM, TagsORM, TagsToNoteORM
-
-
-@dataclass(kw_only=True)
-class NoteRecord:
-    # openspec: persist-note-tags 3.1
-    id: int
-    title: str
-    content: str
-    owner_id: int
-    created_at: datetime
-    updated_at: datetime
-    tags: list[str]
+from app.modules.notes.types import (
+    NoteDraft,
+    NotePatchDraft,
+    NoteRecord,
+    NoteUpdateDraft,
+)
 
 
 class NotesRepository(Protocol):

@@ -13,19 +13,20 @@ from app.modules.notes.schemas import (
 )
 
 
-def test_normalize_tags_trims_lowercases_dedupes_and_sorts() -> None:
+def test_normalize_tags_trims_lowercases_and_dedupes() -> None:
     # openspec: persist-note-tags 1.1
-    assert normalize_tags(["Work", " work ", "WORK", "a"]) == ["a", "work"]
-    assert normalize_tags(["b", "a"]) == ["a", "b"]
+    assert normalize_tags([" Work ", "work", "a"]) == ["work", "a"]
+    assert normalize_tags(["Work", "WORK", "a"]) == ["work", "a"]
+    assert normalize_tags(["b", "a"]) == ["b", "a"]
 
 
 def test_normalize_tags_rejects_whitespace_only() -> None:
     # openspec: persist-note-tags 1.1
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Tag is empty after trim"):
         normalize_tags(["   "])
 
 
-def test_create_collapses_case_and_space_into_sorted_tags() -> None:
+def test_create_collapses_case_and_space_into_unique_tags() -> None:
     # openspec: persist-note-tags 1.1
     note = NoteCreate(
         title="Title",
@@ -33,16 +34,16 @@ def test_create_collapses_case_and_space_into_sorted_tags() -> None:
         tags=["Work", " work ", "WORK", "a"],
     )
 
-    assert note.tags == ["a", "work"]
-    assert note.to_draft().tags == ["a", "work"]
+    assert note.tags == ["work", "a"]
+    assert note.to_draft().tags == ["work", "a"]
 
 
-def test_create_sorts_tags_and_does_not_keep_input_order() -> None:
+def test_create_keeps_first_seen_tag_order() -> None:
     # openspec: persist-note-tags 1.1
     note = NoteCreate(title="Title", content="Content", tags=["b", "a"])
 
-    assert note.tags == ["a", "b"]
-    assert note.to_draft().tags == ["a", "b"]
+    assert note.tags == ["b", "a"]
+    assert note.to_draft().tags == ["b", "a"]
 
 
 def test_create_and_replace_default_tags_to_empty_list() -> None:
@@ -84,9 +85,9 @@ def test_patch_stores_normalized_tags_when_field_is_sent() -> None:
     patched = NotePatch(tags=["b", "a", "A"])
     dumped = patched.model_dump(exclude_unset=True)
 
-    assert patched.tags == ["a", "b"]
-    assert dumped["tags"] == ["a", "b"]
-    assert patched.to_patch_draft().tags == ["a", "b"]
+    assert patched.tags == ["b", "a"]
+    assert dumped["tags"] == ["b", "a"]
+    assert patched.to_patch_draft().tags == ["b", "a"]
 
 
 def test_patch_empty_list_is_present_on_the_draft() -> None:
@@ -97,7 +98,7 @@ def test_patch_empty_list_is_present_on_the_draft() -> None:
     assert patched.to_patch_draft().tags == []
 
 
-def test_response_returns_normalized_sorted_tags() -> None:
+def test_response_returns_normalized_unique_tags() -> None:
     # openspec: persist-note-tags 1.1
     now = datetime.now(UTC)
     response = NoteResponse(
@@ -109,7 +110,7 @@ def test_response_returns_normalized_sorted_tags() -> None:
         tags=["Work", " work ", "WORK", "a"],
     )
 
-    assert response.tags == ["a", "work"]
+    assert response.tags == ["work", "a"]
 
 
 def test_response_omitted_tags_default_to_empty_list() -> None:

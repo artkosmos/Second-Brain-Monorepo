@@ -10,9 +10,14 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import NotFoundError
-from app.modules.notes.drafts import NoteDraft, NotePatchDraft, NoteUpdateDraft
-from app.modules.notes.repository import NoteRecord, NotesRepository
+from app.modules.notes.repository import NotesRepository
 from app.modules.notes.service import NotesService
+from app.modules.notes.types import (
+    NoteDraft,
+    NotePatchDraft,
+    NoteRecord,
+    NoteUpdateDraft,
+)
 
 
 @dataclass
