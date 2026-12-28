@@ -57,7 +57,7 @@ a status, not a stage.
 | Gate | Passes in | Requires |
 |---|---|---|
 | G1 | discovery or planning | `openspec validate <change> --strict` passed |
-| G2 | planning | Explicit human approval of the plan and the mode |
+| G2 | planning | Explicit human approval of the plan and the mode, recorded as approved by the user with the date |
 | G3 | implementation | OpenSpec reports the change complete; `progress.md` has one clean entry per task; each `## N` section has one commit carrying its task trailers |
 | G4 | verification | `final-review.md` with clean verdicts, zero Critical and Important blockers, passing verification, and `Scenario coverage: COMPLETE`; records `HEAD` before rollup |
 

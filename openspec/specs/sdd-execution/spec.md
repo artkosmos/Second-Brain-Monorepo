@@ -10,11 +10,17 @@ changes without changing OpenSpec's built-in planning schema.
 ### Requirement: A change declares an approved execution mode
 Every change proposal SHALL declare `standard` or `hard` as its execution mode,
 state the reason for the selection, and record the human approval before
-implementation begins.
+implementation begins. The approval record SHALL state that the user approved
+the plan and mode, and SHALL include the date.
 
 #### Scenario: Human approves a standard change
 - **WHEN** a proposal identifies a localized, low-risk change as `standard`
 - **THEN** the approved proposal records `standard` and its selection reason
+
+#### Scenario: Approval records mode and date
+- **GIVEN** the human approved the plan and mode in chat
+- **WHEN** the agent records that approval
+- **THEN** the proposal records that the user approved the mode and the date
 
 #### Scenario: Risk requires hard mode
 - **WHEN** a change affects authentication, security, a migration, a public

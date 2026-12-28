@@ -37,14 +37,15 @@ used in this chat.
    or cross-cutting changes.
 6. Run `openspec validate <change> --strict`.
 7. Ask the human to approve the plan and the mode. After an explicit yes,
-   write the approval with its date in `## Scope` and in the decision log.
+   write that the user approved the plan and mode, with the date, in `## Scope`
+   and in the decision log.
 8. Hard mode only, from the repository root:
 
    ```bash
    python3 scripts/sdd_state.py init <change> --max-review-retries 2
    python3 scripts/sdd_state.py transition <change> planning
    python3 scripts/sdd_state.py set-gate <change> g1 passed --evidence "<strict validation result>"
-   python3 scripts/sdd_state.py set-gate <change> g2 passed --evidence "<approval date and wording>"
+   python3 scripts/sdd_state.py set-gate <change> g2 passed --evidence "<approval date>"
    python3 scripts/sdd_state.py transition <change> implementation_ready
    ```
 
