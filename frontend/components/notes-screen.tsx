@@ -47,6 +47,8 @@ export function NotesScreen() {
   const writeGeneration = useRef(createNoteWriteGeneration());
   const persistEditorNoteRef = useRef<(note: Note) => void>(() => {});
   const textSavePause = useRef<ReturnType<typeof createNoteTextSavePause> | null>(null);
+  const draftsRef = useRef(new Map<number, Note>());
+  const succeededGeneration = useRef(new Map<string, number>());
 
   const getNotesList = () =>
     listNotes()
@@ -84,8 +86,13 @@ export function NotesScreen() {
       });
       try {
         const saved = normalizeNote(await updateNote(note.id, payload));
+        const key = String(note.id);
+        const lastSuccess = succeededGeneration.current.get(key) ?? 0;
+        if (generation >= lastSuccess) {
+          succeededGeneration.current.set(key, generation);
+          setNotes((current) => current.map((item) => (item.id === note.id ? saved : item)));
+        }
         if (!writeGeneration.current.isLatest(note.id, generation)) return;
-        setNotes((current) => current.map((item) => (item.id === note.id ? saved : item)));
         const currentEditor = editorNoteRef.current;
         if (
           selectedIdRef.current === note.id &&
@@ -94,13 +101,30 @@ export function NotesScreen() {
           currentEditor.content === note.content &&
           (currentEditor.tags ?? []).join("\0") === (note.tags ?? []).join("\0")
         ) {
+          draftsRef.current.set(note.id, saved);
           setEditorNote(saved);
         }
       } catch (updateError: unknown) {
         if (!writeGeneration.current.isLatest(note.id, generation)) return;
         reportRequestError(updateError, "Failed to update note");
         const saved = lastSavedNote(note.id);
-        if (saved !== null && selectedIdRef.current === note.id) {
+        const currentEditor = editorNoteRef.current;
+        const draft = draftsRef.current.get(note.id) ?? null;
+        const editorMatchesWrite =
+          currentEditor !== null &&
+          currentEditor.id === note.id &&
+          currentEditor.title === note.title &&
+          currentEditor.content === note.content &&
+          (currentEditor.tags ?? []).join("\0") === (note.tags ?? []).join("\0");
+        const draftMatchesWrite =
+          draft !== null &&
+          draft.title === note.title &&
+          draft.content === note.content &&
+          (draft.tags ?? []).join("\0") === (note.tags ?? []).join("\0");
+        if (saved !== null && draftMatchesWrite) {
+          draftsRef.current.set(note.id, saved);
+        }
+        if (saved !== null && selectedIdRef.current === note.id && editorMatchesWrite) {
           setEditorNote(saved);
         }
       }
@@ -130,6 +154,10 @@ export function NotesScreen() {
     if (createInFlight.current) return;
     createInFlight.current = true;
     textSavePause.current?.cancel();
+    const openNote = editorNoteRef.current;
+    if (openNote !== null && openNote.id >= 0) {
+      persistEditorNoteRef.current(openNote);
+    }
     const previousSelectedId = selectedId;
     const previousEditor = editorNote;
     const tempId = nextTempId.current;
@@ -250,6 +278,7 @@ export function NotesScreen() {
     if (editorNote === null || selectedId === null) return;
     const next = { ...editorNote, ...patch };
     setEditorNote(next);
+    if (next.id >= 0) draftsRef.current.set(next.id, next);
     if (creatingNote !== null && creatingNote.id === selectedId) {
       setCreatingNote(next);
       return;
@@ -263,6 +292,7 @@ export function NotesScreen() {
     if (editorNote === null || selectedId === null) return;
     const next = { ...editorNote, tags: nextTags };
     setEditorNote(next);
+    if (next.id >= 0) draftsRef.current.set(next.id, next);
     setTagDraft("");
     if (creatingNote !== null && creatingNote.id === selectedId) {
       setCreatingNote(next);
@@ -290,7 +320,13 @@ export function NotesScreen() {
 
   const selectNote = (id: number) => {
     textSavePause.current?.cancel();
-    const saved = notes.find((note) => note.id === id) ?? creatingNote;
+    const openNote = editorNoteRef.current;
+    if (openNote !== null && openNote.id >= 0 && openNote.id !== id) {
+      draftsRef.current.set(openNote.id, openNote);
+      persistEditorNoteRef.current(openNote);
+    }
+    const saved =
+      draftsRef.current.get(id) ?? notes.find((note) => note.id === id) ?? creatingNote;
     setSelectedId(id);
     setEditorNote(saved);
     setTagDraft("");
