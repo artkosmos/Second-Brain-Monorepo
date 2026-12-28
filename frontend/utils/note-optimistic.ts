@@ -5,8 +5,7 @@ import type { Note } from "@/shared/types/notes";
 export type NotesOptimisticAction =
   | { type: "create"; note: Note }
   | { type: "update"; note: Note }
-  | { type: "delete"; id: number }
-  | { type: "replace"; fromId: number; note: Note };
+  | { type: "delete"; id: number };
 
 export function notesOptimisticReducer(
   notes: Note[],
@@ -19,7 +18,5 @@ export function notesOptimisticReducer(
       return notes.map((note) => (note.id === action.note.id ? action.note : note));
     case "delete":
       return notes.filter((note) => note.id !== action.id);
-    case "replace":
-      return notes.map((note) => (note.id === action.fromId ? action.note : note));
   }
 }

@@ -50,18 +50,6 @@ export function NotesScreen() {
   const draftsRef = useRef(new Map<number, Note>());
   const succeededGeneration = useRef(new Map<string, number>());
 
-  const getNotesList = () =>
-    listNotes()
-      .then((loaded) => {
-        commitNotes(() => loaded.map(normalizeNote));
-      })
-      .catch((loadError: unknown) => {
-        reportRequestError(loadError, "Failed to fetch notes");
-      })
-      .finally(() => {
-        setIsListLoading(false);
-      });
-
   const commitNotes = (updater: (current: Note[]) => Note[]) => {
     const next = updater(notesRef.current);
     notesRef.current = next;
@@ -172,7 +160,13 @@ export function NotesScreen() {
     textSavePause.current?.cancel();
     const openNote = editorNoteRef.current;
     if (openNote !== null && openNote.id >= 0) {
-      persistEditorNoteRef.current(openNote);
+      const saved = lastSavedNote(openNote.id);
+      const unchanged =
+        saved !== null &&
+        saved.title === openNote.title &&
+        saved.content === openNote.content &&
+        (saved.tags ?? []).join("\0") === (openNote.tags ?? []).join("\0");
+      if (!unchanged) persistEditorNoteRef.current(openNote);
     }
     const previousSelectedId = selectedId;
     const previousEditor = editorNote;
@@ -263,7 +257,16 @@ export function NotesScreen() {
   };
 
   useEffect(() => {
-    void getNotesList();
+    void listNotes()
+      .then((loaded) => {
+        commitNotes(() => loaded.map(normalizeNote));
+      })
+      .catch((loadError: unknown) => {
+        reportRequestError(loadError, "Failed to fetch notes");
+      })
+      .finally(() => {
+        setIsListLoading(false);
+      });
   }, []);
 
   const selected =
@@ -352,7 +355,13 @@ export function NotesScreen() {
     const openNote = editorNoteRef.current;
     if (openNote !== null && openNote.id >= 0 && openNote.id !== id) {
       draftsRef.current.set(openNote.id, openNote);
-      persistEditorNoteRef.current(openNote);
+      const saved = lastSavedNote(openNote.id);
+      const unchanged =
+        saved !== null &&
+        saved.title === openNote.title &&
+        saved.content === openNote.content &&
+        (saved.tags ?? []).join("\0") === (openNote.tags ?? []).join("\0");
+      if (!unchanged) persistEditorNoteRef.current(openNote);
     }
     const saved =
       draftsRef.current.get(id) ??
@@ -380,9 +389,10 @@ export function NotesScreen() {
         onSelectNote={selectNote}
       />
       <NoteEditor
+        key={selectedId ?? "empty"}
         isLoading={isListLoading}
         note={selected}
-        error={null}
+        canDelete={selectedId !== null && selectedId >= 0}
         tagDraft={tagDraft}
         onTagDraftChange={setTagDraft}
         onChange={onChangeSelected}

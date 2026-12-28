@@ -36,6 +36,8 @@ export function NoteList({
     <section className="flex w-95 shrink-0 flex-col border-r border-line">
       <div className="flex flex-col gap-3 border-b border-line p-4">
         <input
+          id="note-search"
+          name="query"
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           placeholder="Find a note"
@@ -56,8 +58,8 @@ export function NoteList({
                   onClick={() => onToggleTag(tag)}
                   className={
                     active
-                      ? "h-6 rounded-full border border-moss bg-moss px-2 text-[11px] font-medium text-sheet"
-                      : "h-6 rounded-full border border-line-strong bg-recessed px-2 text-[11px] font-medium text-muted"
+                      ? "h-6 cursor-pointer rounded-full border border-moss bg-moss px-2 text-[11px] font-medium text-sheet"
+                      : "h-6 cursor-pointer rounded-full border border-line-strong bg-recessed px-2 text-[11px] font-medium text-muted"
                   }
                 >
                   {tag}

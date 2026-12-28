@@ -4,8 +4,9 @@
 // openspec: optimistic-note-crud 3.1
 // openspec: optimistic-note-crud 3.2
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/Button/Button";
+import { Tooltip } from "@/components/Tooltip/Tooltip";
 import { Spinner } from "@/components/spinner";
 import {
   NOTE_PLACEHOLDER_CONTENT,
@@ -17,7 +18,7 @@ import type { NoteMutate } from "@/shared/types/notes";
 type NoteEditorProps = {
   isLoading: boolean;
   note: NoteMutate | null;
-  error: string | null;
+  canDelete: boolean;
   tagDraft: string;
   onTagDraftChange: (value: string) => void;
   onChange: (patch: Partial<NoteMutate>) => void;
@@ -30,7 +31,7 @@ type NoteEditorProps = {
 export function NoteEditor({
   isLoading,
   note,
-  error,
+  canDelete,
   tagDraft,
   onTagDraftChange,
   onChange,
@@ -40,6 +41,7 @@ export function NoteEditor({
   onNewNote,
 }: NoteEditorProps) {
   const menuId = useId();
+  const menuRootRef = useRef<HTMLDivElement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -47,8 +49,16 @@ export function NoteEditor({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setMenuOpen(false);
     };
+    const onPointerDown = (event: PointerEvent) => {
+      if (menuRootRef.current?.contains(event.target as Node)) return;
+      setMenuOpen(false);
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
   }, [menuOpen]);
 
   if (isLoading) {
@@ -76,13 +86,8 @@ export function NoteEditor({
 
   return (
     <main className="flex min-w-0 flex-1 flex-col">
-      {error && (
-        <p className="mx-8 mt-6 rounded-xl border border-danger-line bg-danger-bg px-4 py-2 text-sm text-danger">
-          {error}
-        </p>
-      )}
       <div className="flex justify-end px-8 pt-6">
-        <div className="relative">
+        <div className="relative" ref={menuRootRef}>
           <button
             type="button"
             aria-label="Note actions"
@@ -107,11 +112,13 @@ export function NoteEditor({
               <button
                 type="button"
                 role="menuitem"
+                disabled={!canDelete}
                 onClick={() => {
+                  if (!canDelete) return;
                   setMenuOpen(false);
                   onDelete();
                 }}
-                className="w-full px-3 py-1.5 text-left text-sm text-danger hover:bg-danger-bg"
+                className="w-full px-3 py-1.5 text-left text-sm text-danger hover:bg-danger-bg disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Delete
               </button>
@@ -121,6 +128,8 @@ export function NoteEditor({
       </div>
       <div className="mx-auto flex w-full max-w-195 flex-1 flex-col px-10 py-8">
         <input
+          id="note-title"
+          name="title"
           value={note.title}
           onChange={(event) => onChange({ title: event.target.value })}
           placeholder={NOTE_PLACEHOLDER_TITLE}
@@ -129,6 +138,8 @@ export function NoteEditor({
           }`}
         />
         <textarea
+          id="note-content"
+          name="content"
           value={note.content}
           onChange={(event) => onChange({ content: event.target.value })}
           placeholder={NOTE_PLACEHOLDER_CONTENT}
@@ -138,16 +149,20 @@ export function NoteEditor({
         />
         <div className="mt-6 flex flex-wrap items-center gap-2">
           {(note.tags ?? []).map((tag) => (
-            <button
-              key={tag}
-              type="button"
-              onClick={() => onRemoveTag(tag)}
-              className="h-6 rounded-full border border-line-strong bg-recessed px-2 text-[11px] font-medium text-muted"
-            >
-              {tag}
-            </button>
+            <Tooltip key={tag} content="Click to remove">
+              <button
+                type="button"
+                aria-label={`Remove tag ${tag}`}
+                onClick={() => onRemoveTag(tag)}
+                className="h-6 cursor-pointer rounded-full border border-line-strong bg-recessed px-2 text-[11px] font-medium text-muted"
+              >
+                {tag}
+              </button>
+            </Tooltip>
           ))}
           <input
+            id="note-add-tag"
+            name="tag"
             value={tagDraft}
             onChange={(event) => onTagDraftChange(event.target.value)}
             onKeyDown={(event) => {
@@ -158,7 +173,7 @@ export function NoteEditor({
             }}
             onBlur={onAddTag}
             aria-label="Add a tag"
-            placeholder="add a tag"
+            placeholder="Add a tag"
             className="h-6 min-w-28 rounded-full border border-dashed border-line-strong bg-sheet px-2 text-[13px] text-ink outline-none placeholder:text-muted focus:border-moss"
           />
         </div>
