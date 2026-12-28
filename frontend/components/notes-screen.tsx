@@ -53,7 +53,7 @@ export function NotesScreen() {
   const getNotesList = () =>
     listNotes()
       .then((loaded) => {
-        setNotes(loaded.map(normalizeNote));
+        commitNotes(() => loaded.map(normalizeNote));
       })
       .catch((loadError: unknown) => {
         reportRequestError(loadError, "Failed to fetch notes");
@@ -61,6 +61,12 @@ export function NotesScreen() {
       .finally(() => {
         setIsListLoading(false);
       });
+
+  const commitNotes = (updater: (current: Note[]) => Note[]) => {
+    const next = updater(notesRef.current);
+    notesRef.current = next;
+    setNotes(next);
+  };
 
   const lastSavedNote = (noteId: number) =>
     notesRef.current.find((note) => note.id === noteId) ?? null;
@@ -91,7 +97,7 @@ export function NotesScreen() {
         const previousSaved = lastSavedNote(note.id);
         if (generation >= lastSuccess) {
           succeededGeneration.current.set(key, generation);
-          setNotes((current) => current.map((item) => (item.id === note.id ? saved : item)));
+          commitNotes((current) => current.map((item) => (item.id === note.id ? saved : item)));
           const draft = draftsRef.current.get(note.id) ?? null;
           const currentEditor = editorNoteRef.current;
           const sameAsPrevious = (value: Note | null) =>
@@ -197,7 +203,7 @@ export function NotesScreen() {
             tags: [],
           }),
         );
-        setNotes((current) => [created, ...current]);
+        commitNotes((current) => [created, ...current]);
         const typed = creatingNoteRef.current;
         const nextEditor =
           typed !== null && typed.id === tempId
@@ -246,7 +252,7 @@ export function NotesScreen() {
       try {
         await deleteNote(noteId);
         draftsRef.current.delete(noteId);
-        setNotes((current) => current.filter((note) => note.id !== noteId));
+        commitNotes((current) => current.filter((note) => note.id !== noteId));
       } catch (deleteError: unknown) {
         reportRequestError(deleteError, "Failed to delete note");
         if (restoredNote !== null) {
