@@ -149,7 +149,6 @@ export function NotesScreen() {
   };
 
   useEffect(() => {
-    notesRef.current = notes;
     editorNoteRef.current = editorNote;
     selectedIdRef.current = selectedId;
     creatingNoteRef.current = creatingNote;
