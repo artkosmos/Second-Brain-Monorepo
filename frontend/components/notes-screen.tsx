@@ -88,21 +88,32 @@ export function NotesScreen() {
         const saved = normalizeNote(await updateNote(note.id, payload));
         const key = String(note.id);
         const lastSuccess = succeededGeneration.current.get(key) ?? 0;
+        const previousSaved = lastSavedNote(note.id);
         if (generation >= lastSuccess) {
           succeededGeneration.current.set(key, generation);
           setNotes((current) => current.map((item) => (item.id === note.id ? saved : item)));
-        }
-        if (!writeGeneration.current.isLatest(note.id, generation)) return;
-        const currentEditor = editorNoteRef.current;
-        if (
-          selectedIdRef.current === note.id &&
-          currentEditor !== null &&
-          currentEditor.title === note.title &&
-          currentEditor.content === note.content &&
-          (currentEditor.tags ?? []).join("\0") === (note.tags ?? []).join("\0")
-        ) {
-          draftsRef.current.set(note.id, saved);
-          setEditorNote(saved);
+          const draft = draftsRef.current.get(note.id) ?? null;
+          const currentEditor = editorNoteRef.current;
+          const sameAsPrevious = (value: Note | null) =>
+            value !== null &&
+            previousSaved !== null &&
+            value.title === previousSaved.title &&
+            value.content === previousSaved.content &&
+            (value.tags ?? []).join("\0") === (previousSaved.tags ?? []).join("\0");
+          const sameAsWrite = (value: Note | null) =>
+            value !== null &&
+            value.title === note.title &&
+            value.content === note.content &&
+            (value.tags ?? []).join("\0") === (note.tags ?? []).join("\0");
+          if (sameAsWrite(draft) || sameAsPrevious(draft)) {
+            draftsRef.current.set(note.id, saved);
+          }
+          if (
+            selectedIdRef.current === note.id &&
+            (sameAsWrite(currentEditor) || sameAsPrevious(currentEditor))
+          ) {
+            setEditorNote(saved);
+          }
         }
       } catch (updateError: unknown) {
         if (!writeGeneration.current.isLatest(note.id, generation)) return;
@@ -192,9 +203,12 @@ export function NotesScreen() {
           typed !== null && typed.id === tempId
             ? { ...created, title: typed.title, content: typed.content, tags: typed.tags }
             : created;
+        draftsRef.current.set(created.id, nextEditor);
         setCreatingNote(null);
-        setEditorNote(nextEditor);
-        setSelectedId(created.id);
+        if (selectedIdRef.current === tempId) {
+          setEditorNote(nextEditor);
+          setSelectedId(created.id);
+        }
         if (
           nextEditor.title !== created.title ||
           nextEditor.content !== created.content ||
@@ -205,8 +219,10 @@ export function NotesScreen() {
       } catch (createError: unknown) {
         reportRequestError(createError, "Failed to create note");
         setCreatingNote(null);
-        setEditorNote(previousEditor);
-        setSelectedId(previousSelectedId);
+        if (selectedIdRef.current === tempId) {
+          setEditorNote(previousEditor);
+          setSelectedId(previousSelectedId);
+        }
       } finally {
         createInFlight.current = false;
       }
@@ -216,9 +232,11 @@ export function NotesScreen() {
   const deleteSelected = () => {
     if (selectedId === null || selectedId < 0) return;
     const noteId = selectedId;
-    const restoredNote = lastSavedNote(noteId) ?? editorNote;
+    const restoredNote = draftsRef.current.get(noteId) ?? lastSavedNote(noteId) ?? editorNote;
     const remaining = notes.filter((note) => note.id !== noteId);
-    const nextNote = remaining[0] ?? null;
+    const nextSaved = remaining[0] ?? null;
+    const nextNote =
+      nextSaved === null ? null : (draftsRef.current.get(nextSaved.id) ?? nextSaved);
     textSavePause.current?.cancel();
     setSelectedId(nextNote?.id ?? null);
     setEditorNote(nextNote);
@@ -227,6 +245,7 @@ export function NotesScreen() {
       applyOptimistic({ type: "delete", id: noteId });
       try {
         await deleteNote(noteId);
+        draftsRef.current.delete(noteId);
         setNotes((current) => current.filter((note) => note.id !== noteId));
       } catch (deleteError: unknown) {
         reportRequestError(deleteError, "Failed to delete note");
@@ -290,6 +309,11 @@ export function NotesScreen() {
 
   const persistTags = (nextTags: string[]) => {
     if (editorNote === null || selectedId === null) return;
+    if (shouldSkipEmptyNoteWrite(editorNote.title, editorNote.content)) {
+      toast.error(EMPTY_FIELD_TOAST);
+      setTagDraft("");
+      return;
+    }
     const next = { ...editorNote, tags: nextTags };
     setEditorNote(next);
     if (next.id >= 0) draftsRef.current.set(next.id, next);
@@ -326,7 +350,9 @@ export function NotesScreen() {
       persistEditorNoteRef.current(openNote);
     }
     const saved =
-      draftsRef.current.get(id) ?? notes.find((note) => note.id === id) ?? creatingNote;
+      draftsRef.current.get(id) ??
+      notes.find((note) => note.id === id) ??
+      (creatingNote?.id === id ? creatingNote : null);
     setSelectedId(id);
     setEditorNote(saved);
     setTagDraft("");
