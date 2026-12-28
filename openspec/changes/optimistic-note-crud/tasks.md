@@ -2,9 +2,9 @@
 
 ## 1. Placeholder constants and note helpers
 
-- [ ] 1.1 Add `frontend/constants/notes.ts` with `NOTE_PLACEHOLDER_TITLE` (`What's new?`) and `NOTE_PLACEHOLDER_CONTENT` (`Start writing`). Add a helper that reports whether a field still equals its placeholder constant. Do not compare placeholder literals in components. Covers the constant rule behind scenarios "Fresh note shows hint styling", "Editing a placeholder field uses ink text", and "Reloaded placeholder note keeps hint styling". Verify `frontend/constants/notes.ts` exists and `cd frontend && pnpm lint`.
+- [x] 1.1 Add `frontend/constants/notes.ts` with `NOTE_PLACEHOLDER_TITLE` (`What's new?`) and `NOTE_PLACEHOLDER_CONTENT` (`Start writing`). Add a helper that reports whether a field still equals its placeholder constant. Do not compare placeholder literals in components. Covers the constant rule behind scenarios "Fresh note shows hint styling", "Editing a placeholder field uses ink text", and "Reloaded placeholder note keeps hint styling". Verify `frontend/constants/notes.ts` exists and `cd frontend && pnpm lint`.
 
-- [ ] 1.2 Add non-UI helpers for the 600 ms text-save pause, the empty title/content skip after trim, and the per-note write generation check. Keep these modules free of React components. Covers the decision rules behind scenarios "Pause persists the latest text", "Empty title or content is not written", and "Stale update response is ignored". Verify `cd frontend && pnpm lint`.
+- [x] 1.2 Add non-UI helpers for the 600 ms text-save pause, the empty title/content skip after trim, and the per-note write generation check. Keep these modules free of React components. Covers the decision rules behind scenarios "Pause persists the latest text", "Empty title or content is not written", and "Stale update response is ignored". Verify `cd frontend && pnpm lint`.
 
 ## 2. Optimistic notes state
 
