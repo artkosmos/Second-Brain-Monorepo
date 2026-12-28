@@ -16,9 +16,9 @@
 
 ## 3. Editor chrome and tag field
 
-- [ ] 3.1 Remove Save and the bottom action bar. Add a top-right vertical overflow control whose only item is Delete. Close the menu on Escape. Follow the frontend-design skill and current tokens. Covers scenarios "Save control is absent" and "Overflow delete removes the note immediately". Verify `cd frontend && pnpm lint`.
+- [x] 3.1 Remove Save and the bottom action bar. Add a top-right vertical overflow control whose only item is Delete. Close the menu on Escape. Follow the frontend-design skill and current tokens. Covers scenarios "Save control is absent" and "Overflow delete removes the note immediately". Verify `cd frontend && pnpm lint`.
 
-- [ ] 3.2 Restyle add-tag as a chip-height dashed field with sheet background and muted placeholder. Enter and blur add a tag. Render placeholder title and content as muted hint text in the editor and list until edited. Covers scenarios "Fresh note shows hint styling", "Editing a placeholder field uses ink text", "Reloaded placeholder note keeps hint styling", and "Add-tag field is a distinct control". Verify `cd frontend && pnpm lint`.
+- [x] 3.2 Restyle add-tag as a chip-height dashed field with sheet background and muted placeholder. Enter and blur add a tag. Render placeholder title and content as muted hint text in the editor and list until edited. Covers scenarios "Fresh note shows hint styling", "Editing a placeholder field uses ink text", "Reloaded placeholder note keeps hint styling", and "Add-tag field is a distinct control". Verify `cd frontend && pnpm lint`.
 
 ## 4. Local UI verification
 

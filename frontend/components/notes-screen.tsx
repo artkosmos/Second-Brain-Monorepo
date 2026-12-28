@@ -288,12 +288,6 @@ export function NotesScreen() {
     persistTags((editorNote.tags ?? []).filter((item) => item !== tag));
   };
 
-  const saveSelected = () => {
-    if (editorNote === null || selectedId === null || selectedId < 0) return;
-    textSavePause.current?.cancel();
-    persistEditorNote(editorNote);
-  };
-
   const selectNote = (id: number) => {
     textSavePause.current?.cancel();
     const saved = notes.find((note) => note.id === id) ?? creatingNote;
@@ -328,7 +322,6 @@ export function NotesScreen() {
         onAddTag={addTag}
         onRemoveTag={removeTag}
         onDelete={() => deleteSelected()}
-        onSave={saveSelected}
         onNewNote={startNewNote}
       />
     </div>
