@@ -22,7 +22,7 @@
 
 ## 4. Local UI verification
 
-- [ ] 4.1 Run `cd frontend && pnpm lint`. Start the local app, open the Chrome DevTools test browser, wait for the owner to sign in, then exercise every scenario in `specs/note-editing/spec.md`, including rollback with a failed request. Record pass or fail per scenario. Covers the full `note-editing` delta. Verify lint exits 0 and every listed scenario is marked pass.
+- [x] 4.1 Run `cd frontend && pnpm lint`. Start the local app, open the Chrome DevTools test browser, wait for the owner to sign in, then exercise every scenario in `specs/note-editing/spec.md`, including rollback with a failed request. Record pass or fail per scenario. Covers the full `note-editing` delta. Verify lint exits 0 and every listed scenario is marked pass.
 
 ## Workflow follow-up
 
