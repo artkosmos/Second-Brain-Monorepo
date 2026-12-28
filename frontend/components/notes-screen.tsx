@@ -1,107 +1,234 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+// openspec: optimistic-note-crud 2.1
+// openspec: optimistic-note-crud 2.2
+// openspec: optimistic-note-crud 2.3
+
+import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { toast } from "sonner";
 import { NoteEditor } from "@/components/note-editor";
 import { NoteList } from "@/components/note-list";
 import { Sidebar } from "@/components/sidebar";
+import {
+  NOTE_PLACEHOLDER_CONTENT,
+  NOTE_PLACEHOLDER_TITLE,
+} from "@/constants/notes";
 import { reportRequestError } from "@/external/errors";
 import { createNote, deleteNote, listNotes, updateNote } from "@/services/notes";
 import { type Note, type NoteMutate } from "@/shared/types/notes";
+import {
+  createNoteTextSavePause,
+  createNoteWriteGeneration,
+  shouldSkipEmptyNoteWrite,
+} from "@/utils/note-editing";
+import { notesOptimisticReducer } from "@/utils/note-optimistic";
+
+const normalizeNote = (note: Note): Note => ({ ...note, tags: note.tags ?? [] });
+
+const EMPTY_FIELD_TOAST = "Title and content cannot be empty";
 
 export function NotesScreen() {
   const [notes, setNotes] = useState<Note[]>([]);
+  const [optimisticNotes, applyOptimistic] = useOptimistic(notes, notesOptimisticReducer);
+  const [, startTransition] = useTransition();
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const [draft, setDraft] = useState<NoteMutate | null>(null);
+  const [editorNote, setEditorNote] = useState<Note | null>(null);
   const [query, setQuery] = useState("");
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [tagDraft, setTagDraft] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isListLoading, setIsListLoading] = useState(true);
+  const [creatingNote, setCreatingNote] = useState<Note | null>(null);
+  const createInFlight = useRef(false);
+  const nextTempId = useRef(-1);
+  const notesRef = useRef(notes);
+  const editorNoteRef = useRef(editorNote);
+  const selectedIdRef = useRef(selectedId);
+  const creatingNoteRef = useRef(creatingNote);
+  const writeGeneration = useRef(createNoteWriteGeneration());
+  const persistEditorNoteRef = useRef<(note: Note) => void>(() => {});
+  const textSavePause = useRef<ReturnType<typeof createNoteTextSavePause> | null>(null);
 
   const getNotesList = () =>
     listNotes()
-      .then((notes) => {
-        setNotes(notes.map((note) => ({ ...note, tags: note.tags ?? [] })));
+      .then((loaded) => {
+        setNotes(loaded.map(normalizeNote));
       })
-      .catch((error: unknown) => {
-        reportRequestError(error, "Failed to fetch notes");
+      .catch((loadError: unknown) => {
+        reportRequestError(loadError, "Failed to fetch notes");
       })
       .finally(() => {
-        setIsLoading(false);
+        setIsListLoading(false);
       });
 
-  const startDraft = () => {
-    setDraft((current) => current ?? { title: "", content: "", tags: [] });
-    setSelectedId(null);
-    setTagDraft("");
-    setError(null);
-    setQuery("");
-    setActiveTag(null);
-  };
+  const lastSavedNote = (noteId: number) =>
+    notesRef.current.find((note) => note.id === noteId) ?? null;
 
-  const createSelectedNote = async (note: NoteMutate) => {
-    setIsLoading(true);
-    try {
-      const created = await createNote(note);
-      await getNotesList();
-      setDraft(null);
-      setSelectedId(created.id);
-    } catch (error: unknown) {
-      reportRequestError(error, "Failed to create note");
-      setIsLoading(false);
-    }
-  };
-
-  const updateSelectedNote = async (note: NoteMutate) => {
-    if (selectedId === null) return;
-    setIsLoading(true);
-    try {
-      await updateNote(selectedId, note);
-      await getNotesList();
-    } catch (error: unknown) {
-      reportRequestError(error, "Failed to update note");
-      setIsLoading(false);
-    }
-  };
-
-  const deleteSelected = async () => {
-    if (selectedId === null && draft) {
-      setDraft(null);
-      setTagDraft("");
-      setError(null);
+  const persistEditorNote = (note: Note) => {
+    if (note.id < 0) return;
+    if (shouldSkipEmptyNoteWrite(note.title, note.content)) {
+      toast.error(EMPTY_FIELD_TOAST);
       return;
     }
-    if (selectedId === null) return;
-    try {
-      await deleteNote(selectedId);
-      setIsLoading(true);
-      await getNotesList();
-      setSelectedId(notes[0]?.id ?? null);
-      setTagDraft("");
-      setError(null);
-    } catch (error: unknown) {
-      reportRequestError(error, "Failed to delete note");
-    }
+
+    const payload: NoteMutate = {
+      title: note.title.trim(),
+      content: note.content.trim(),
+      tags: (note.tags ?? []).map((tag) => tag.trim()).filter(Boolean),
+    };
+    const generation = writeGeneration.current.next(note.id);
+
+    startTransition(async () => {
+      applyOptimistic({
+        type: "update",
+        note: { id: note.id, ...payload },
+      });
+      try {
+        const saved = normalizeNote(await updateNote(note.id, payload));
+        if (!writeGeneration.current.isLatest(note.id, generation)) return;
+        setNotes((current) => current.map((item) => (item.id === note.id ? saved : item)));
+        const currentEditor = editorNoteRef.current;
+        if (
+          selectedIdRef.current === note.id &&
+          currentEditor !== null &&
+          currentEditor.title === note.title &&
+          currentEditor.content === note.content &&
+          (currentEditor.tags ?? []).join("\0") === (note.tags ?? []).join("\0")
+        ) {
+          setEditorNote(saved);
+        }
+      } catch (updateError: unknown) {
+        if (!writeGeneration.current.isLatest(note.id, generation)) return;
+        reportRequestError(updateError, "Failed to update note");
+        const saved = lastSavedNote(note.id);
+        if (saved !== null && selectedIdRef.current === note.id) {
+          setEditorNote(saved);
+        }
+      }
+    });
   };
 
-  // Fetch notes list. Move to serverside later.
+  useEffect(() => {
+    notesRef.current = notes;
+    editorNoteRef.current = editorNote;
+    selectedIdRef.current = selectedId;
+    creatingNoteRef.current = creatingNote;
+    persistEditorNoteRef.current = persistEditorNote;
+  });
+
+  useEffect(() => {
+    textSavePause.current = createNoteTextSavePause(() => {
+      const current = editorNoteRef.current;
+      if (current === null || current.id < 0) return;
+      persistEditorNoteRef.current(current);
+    });
+    return () => {
+      textSavePause.current?.cancel();
+    };
+  }, []);
+
+  const startNewNote = () => {
+    if (createInFlight.current) return;
+    createInFlight.current = true;
+    textSavePause.current?.cancel();
+    const previousSelectedId = selectedId;
+    const previousEditor = editorNote;
+    const tempId = nextTempId.current;
+    nextTempId.current -= 1;
+    const optimisticNote: Note = {
+      id: tempId,
+      title: NOTE_PLACEHOLDER_TITLE,
+      content: NOTE_PLACEHOLDER_CONTENT,
+      tags: [],
+    };
+
+    setCreatingNote(optimisticNote);
+    setEditorNote(optimisticNote);
+    setSelectedId(tempId);
+    setTagDraft("");
+    setQuery("");
+    setActiveTag(null);
+
+    startTransition(async () => {
+      applyOptimistic({ type: "create", note: optimisticNote });
+      try {
+        const created = normalizeNote(
+          await createNote({
+            title: NOTE_PLACEHOLDER_TITLE,
+            content: NOTE_PLACEHOLDER_CONTENT,
+            tags: [],
+          }),
+        );
+        setNotes((current) => [created, ...current]);
+        const typed = creatingNoteRef.current;
+        const nextEditor =
+          typed !== null && typed.id === tempId
+            ? { ...created, title: typed.title, content: typed.content, tags: typed.tags }
+            : created;
+        setCreatingNote(null);
+        setEditorNote(nextEditor);
+        setSelectedId(created.id);
+        if (
+          nextEditor.title !== created.title ||
+          nextEditor.content !== created.content ||
+          nextEditor.tags.join("\0") !== created.tags.join("\0")
+        ) {
+          persistEditorNoteRef.current(nextEditor);
+        }
+      } catch (createError: unknown) {
+        reportRequestError(createError, "Failed to create note");
+        setCreatingNote(null);
+        setEditorNote(previousEditor);
+        setSelectedId(previousSelectedId);
+      } finally {
+        createInFlight.current = false;
+      }
+    });
+  };
+
+  const deleteSelected = () => {
+    if (selectedId === null || selectedId < 0) return;
+    const noteId = selectedId;
+    const restoredNote = lastSavedNote(noteId) ?? editorNote;
+    const remaining = notes.filter((note) => note.id !== noteId);
+    const nextNote = remaining[0] ?? null;
+    textSavePause.current?.cancel();
+    setSelectedId(nextNote?.id ?? null);
+    setEditorNote(nextNote);
+    setTagDraft("");
+    startTransition(async () => {
+      applyOptimistic({ type: "delete", id: noteId });
+      try {
+        await deleteNote(noteId);
+        setNotes((current) => current.filter((note) => note.id !== noteId));
+      } catch (deleteError: unknown) {
+        reportRequestError(deleteError, "Failed to delete note");
+        if (restoredNote !== null) {
+          setSelectedId(noteId);
+          setEditorNote(restoredNote);
+        }
+      }
+    });
+  };
+
   useEffect(() => {
     void getNotesList();
   }, []);
 
-  const editingDraft = selectedId === null && draft !== null;
-  const selected = editingDraft ? draft : (notes.find((note) => note.id === selectedId) ?? null);
+  const selected =
+    editorNote !== null && editorNote.id === selectedId
+      ? editorNote
+      : (optimisticNotes.find((note) => note.id === selectedId) ?? null);
 
   const tags = useMemo(() => {
     const unique = new Set<string>();
-    for (const note of notes) {
+    for (const note of optimisticNotes) {
       for (const tag of note.tags ?? []) unique.add(tag);
     }
-    for (const tag of draft?.tags ?? []) unique.add(tag);
+    for (const tag of editorNote?.tags ?? []) unique.add(tag);
     return [...unique];
-  }, [notes, draft]);
+  }, [optimisticNotes, editorNote]);
 
-  const matchesNote = (note: Note | NoteMutate) => {
+  const matchesNote = (note: Note) => {
     const noteTags = note.tags ?? [];
     const haystack = `${note.title} ${note.content} ${noteTags.join(" ")}`.toLowerCase();
     const matchesQuery = haystack.includes(query.trim().toLowerCase());
@@ -109,71 +236,70 @@ export function NotesScreen() {
     return matchesQuery && matchesTag;
   };
 
-  const visibleNotes = notes.filter(matchesNote);
-  const draftVisible = draft !== null && matchesNote(draft);
+  const listedNotes = (() => {
+    const base =
+      creatingNote !== null && !optimisticNotes.some((note) => note.id === creatingNote.id)
+        ? [creatingNote, ...optimisticNotes]
+        : optimisticNotes;
+    if (editorNote === null) return base;
+    return base.map((note) => (note.id === editorNote.id ? editorNote : note));
+  })();
+  const visibleNotes = listedNotes.filter(matchesNote);
 
   const onChangeSelected = (patch: Partial<NoteMutate>) => {
-    if (!selected) return;
-    if (editingDraft && draft) {
-      setDraft({ ...draft, ...patch });
+    if (editorNote === null || selectedId === null) return;
+    const next = { ...editorNote, ...patch };
+    setEditorNote(next);
+    if (creatingNote !== null && creatingNote.id === selectedId) {
+      setCreatingNote(next);
       return;
     }
-    setNotes((current) =>
-      current.map((note) => (note.id === selectedId ? { ...note, ...patch } : note)),
-    );
+    if (patch.title !== undefined || patch.content !== undefined) {
+      textSavePause.current?.schedule();
+    }
   };
 
-  const saveSelected = () => {
-    if (!selected) return;
-    const title = selected.title.trim();
-    const content = selected.content.trim();
-    if (!title) {
-      setError("Could not save: title cannot be empty");
+  const persistTags = (nextTags: string[]) => {
+    if (editorNote === null || selectedId === null) return;
+    const next = { ...editorNote, tags: nextTags };
+    setEditorNote(next);
+    setTagDraft("");
+    if (creatingNote !== null && creatingNote.id === selectedId) {
+      setCreatingNote(next);
       return;
     }
-    if (!content) {
-      setError("Could not save: content cannot be empty");
-      return;
-    }
-    const noteTags = selected.tags ?? [];
-    if (selectedId === null) {
-      void createSelectedNote({
-        title,
-        content,
-        tags: noteTags.map((tag) => tag.trim()).filter(Boolean),
-      });
-    } else {
-      void updateSelectedNote({
-        title,
-        content,
-        tags: noteTags.map((tag) => tag.trim()).filter(Boolean),
-      });
-    }
-    setError(null);
+    textSavePause.current?.cancel();
+    persistEditorNote(next);
   };
 
   const addTag = () => {
-    if (!selected) return;
+    if (!editorNote) return;
     const tag = tagDraft.trim();
-    const noteTags = selected.tags ?? [];
+    const noteTags = editorNote.tags ?? [];
     if (!tag || noteTags.includes(tag)) {
       setTagDraft("");
       return;
     }
-    onChangeSelected({ tags: [...noteTags, tag] });
-    setTagDraft("");
+    persistTags([...noteTags, tag]);
   };
 
-  const selectDraft = () => {
-    setSelectedId(null);
-    setTagDraft("");
-    setError(null);
+  const removeTag = (tag: string) => {
+    if (!editorNote) return;
+    persistTags((editorNote.tags ?? []).filter((item) => item !== tag));
+  };
+
+  const saveSelected = () => {
+    if (editorNote === null || selectedId === null || selectedId < 0) return;
+    textSavePause.current?.cancel();
+    persistEditorNote(editorNote);
   };
 
   const selectNote = (id: number) => {
+    textSavePause.current?.cancel();
+    const saved = notes.find((note) => note.id === id) ?? creatingNote;
     setSelectedId(id);
+    setEditorNote(saved);
     setTagDraft("");
-    setError(null);
   };
 
   return (
@@ -182,31 +308,28 @@ export function NotesScreen() {
       <NoteList
         query={query}
         onQueryChange={setQuery}
-        isLoading={isLoading}
+        isLoading={isListLoading}
         tags={tags}
         activeTag={activeTag}
         onToggleTag={(tag) => setActiveTag(activeTag === tag ? null : tag)}
-        onNewNote={startDraft}
-        hasNotes={notes.length > 0}
+        onNewNote={startNewNote}
+        hasNotes={listedNotes.length > 0}
         notes={visibleNotes}
-        draft={draft}
-        draftVisible={draftVisible}
-        editingDraft={editingDraft}
         selectedId={selectedId}
-        onSelectDraft={selectDraft}
         onSelectNote={selectNote}
       />
       <NoteEditor
-        isLoading={isLoading}
+        isLoading={isListLoading}
         note={selected}
-        error={error}
+        error={null}
         tagDraft={tagDraft}
         onTagDraftChange={setTagDraft}
         onChange={onChangeSelected}
         onAddTag={addTag}
-        onDelete={() => void deleteSelected()}
+        onRemoveTag={removeTag}
+        onDelete={() => deleteSelected()}
         onSave={saveSelected}
-        onNewNote={startDraft}
+        onNewNote={startNewNote}
       />
     </div>
   );

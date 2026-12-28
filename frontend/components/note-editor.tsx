@@ -1,3 +1,5 @@
+// openspec: optimistic-note-crud 2.2
+
 import { Button } from "@/components/Button/Button";
 import { Spinner } from "@/components/spinner";
 import type { NoteMutate } from "@/shared/types/notes";
@@ -10,6 +12,7 @@ type NoteEditorProps = {
   onTagDraftChange: (value: string) => void;
   onChange: (patch: Partial<NoteMutate>) => void;
   onAddTag: () => void;
+  onRemoveTag: (tag: string) => void;
   onDelete: () => void;
   onSave: () => void;
   onNewNote: () => void;
@@ -23,6 +26,7 @@ export function NoteEditor({
   onTagDraftChange,
   onChange,
   onAddTag,
+  onRemoveTag,
   onDelete,
   onSave,
   onNewNote,
@@ -75,9 +79,7 @@ export function NoteEditor({
             <button
               key={tag}
               type="button"
-              onClick={() =>
-                onChange({ tags: (note.tags ?? []).filter((item) => item !== tag) })
-              }
+              onClick={() => onRemoveTag(tag)}
               className="h-6 rounded-full border border-line-strong bg-recessed px-2 text-[11px] font-medium text-muted"
             >
               {tag}
@@ -92,6 +94,7 @@ export function NoteEditor({
                 onAddTag();
               }
             }}
+            onBlur={onAddTag}
             placeholder="add a tag"
             className="h-6 min-w-24 bg-transparent text-[13px] outline-none placeholder:text-faint"
           />

@@ -1,7 +1,9 @@
+// openspec: optimistic-note-crud 2.1
+
 import { Button } from "@/components/Button/Button";
 import { Spinner } from "@/components/spinner";
 import { NoteListItem } from "@/components/note-list-item";
-import type { Note, NoteMutate } from "@/shared/types/notes";
+import type { Note } from "@/shared/types/notes";
 
 type NoteListProps = {
   query: string;
@@ -13,11 +15,7 @@ type NoteListProps = {
   onNewNote: () => void;
   hasNotes: boolean;
   notes: Note[];
-  draft: NoteMutate | null;
-  draftVisible: boolean;
-  editingDraft: boolean;
   selectedId: number | null;
-  onSelectDraft: () => void;
   onSelectNote: (id: number) => void;
 };
 
@@ -31,11 +29,7 @@ export function NoteList({
   onNewNote,
   hasNotes,
   notes,
-  draft,
-  draftVisible,
-  editingDraft,
   selectedId,
-  onSelectDraft,
   onSelectNote,
 }: NoteListProps) {
   return (
@@ -79,22 +73,12 @@ export function NoteList({
           <div className="flex justify-center p-2">
             <Spinner label="Loading notes" size="size-6" />
           </div>
-        ) : !hasNotes && !draft ? (
+        ) : !hasNotes ? (
           <p className="px-2 py-6 text-center text-sm text-muted">No notes yet</p>
-        ) : !draftVisible && notes.length === 0 ? (
+        ) : notes.length === 0 ? (
           <p className="px-2 py-6 text-sm text-muted">No notes match</p>
         ) : (
           <ul className="flex flex-col gap-2">
-            {draftVisible && draft && (
-              <li key="draft">
-                <NoteListItem
-                  title={draft.title}
-                  content={draft.content}
-                  active={editingDraft}
-                  onSelect={onSelectDraft}
-                />
-              </li>
-            )}
             {notes.map((note) => (
               <li key={note.id}>
                 <NoteListItem
