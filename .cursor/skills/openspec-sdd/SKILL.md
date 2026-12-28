@@ -36,7 +36,7 @@ Read only the `## Scope` section of `proposal.md` (mode and approval lines).
 
 The mode comes from the approved proposal. Do not ask for it again. If the
 human wants another mode, the change returns to Planning: update the proposal
-and record the new approval.
+and record that the user approved the new mode and the date.
 
 ## 3. Implementation needs a fresh chat
 

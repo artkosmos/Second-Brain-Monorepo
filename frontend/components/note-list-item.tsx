@@ -1,3 +1,7 @@
+// openspec: optimistic-note-crud 3.2
+
+import { isNotePlaceholderField } from "@/constants/notes";
+
 type NoteListItemProps = {
   title: string;
   content: string;
@@ -7,6 +11,8 @@ type NoteListItemProps = {
 };
 
 export function NoteListItem({ title, content, tags, active, onSelect }: NoteListItemProps) {
+  const titleHint = isNotePlaceholderField("title", title);
+
   return (
     <button
       type="button"
@@ -17,7 +23,15 @@ export function NoteListItem({ title, content, tags, active, onSelect }: NoteLis
           : "w-full rounded-xl border border-line bg-sheet p-4 text-left hover:bg-recessed"
       }
     >
-      <h2 className="font-serif text-xl leading-7 font-medium">{title.trim() || "Untitled"}</h2>
+      <h2
+        className={
+          titleHint
+            ? "font-serif text-xl leading-7 font-medium text-muted"
+            : "font-serif text-xl leading-7 font-medium text-ink"
+        }
+      >
+        {title.trim() || "Untitled"}
+      </h2>
       {content.trim() && (
         <p className="mt-1 line-clamp-2 text-[13px] leading-4.5 text-muted">{content}</p>
       )}
